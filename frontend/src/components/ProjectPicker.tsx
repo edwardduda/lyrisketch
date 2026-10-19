@@ -1,0 +1,65 @@
+import { Check, ChevronDown, Folder } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { useProjects } from '../api/hooks'
+import type { SongDetail } from '../api/types'
+import { useProjectActions } from '../lib/useProjectActions'
+
+/** The song's project breadcrumb; opens a menu to move the song to another project. */
+export function ProjectPicker({ song }: { song: SongDetail }) {
+  const { data: projects = [] } = useProjects()
+  const { moveSong } = useProjectActions()
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  const project = projects.find((p) => p.id === song.project_id)
+
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false)
+    }
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', esc)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('keydown', esc)
+    }
+  }, [open])
+
+  return (
+    <div className="menu-anchor breadcrumb-anchor" ref={ref}>
+      <button
+        className="breadcrumb"
+        onClick={() => setOpen(!open)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="Move to another project"
+      >
+        <Folder size={15} fill="currentColor" strokeWidth={0} />
+        {project?.name ?? '—'}
+        <ChevronDown size={13} />
+      </button>
+      {open && (
+        <div className="menu left" role="menu">
+          <div className="menu-label">Move to project</div>
+          {projects.map((p) => (
+            <button
+              key={p.id}
+              role="menuitemradio"
+              aria-checked={p.id === song.project_id}
+              className="menu-project"
+              onClick={async () => {
+                setOpen(false)
+                if (p.id !== song.project_id) await moveSong(song.id, p.id)
+              }}
+            >
+              <span className="folder-swatch" style={{ background: p.color }} />
+              <span>{p.name}</span>
+              {p.id === song.project_id && <Check size={14} />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

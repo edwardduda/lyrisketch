@@ -1,0 +1,42 @@
+{"word": "tomorrow", "counts": [3], "primary": 1}
+{"word": "different", "counts": [2, 3], "primary": 0}
+{"word": "believing", "counts": [3], "primary": 1}
+{"word": "incomplete", "counts": [3], "primary": 2}
+{"word": "city", "counts": [2], "primary": 0}
+{"word": "goodbye", "counts": [2], "primary": 1}
+{"word": "footsteps", "counts": [2], "primary": 0}
+{"word": "echo", "counts": [2], "primary": 0}
+{"word": "something", "counts": [2], "primary": 0}
+{"word": "another", "counts": [3], "primary": 1}
+{"word": "little", "counts": [2], "primary": 0}
+{"word": "closer", "counts": [2], "primary": 0}
+{"word": "person", "counts": [2], "primary": 0}
+{"word": "braver", "counts": [2], "primary": 0}
+{"word": "better", "counts": [2], "primary": 0}
+{"word": "fire", "counts": [1, 2], "primary": 0}
+{"word": "every", "counts": [2, 3], "primary": 0}
+{"word": "heaven", "counts": [2], "primary": 0}
+{"word": "remember", "counts": [3], "primary": 1}
+{"word": "yesterday", "counts": [3], "primary": 0}
+{"word": "beautiful", "counts": [3], "primary": 0}
+{"word": "tonight", "counts": [2], "primary": 1}
+{"word": "forever", "counts": [3], "primary": 1}
+{"word": "electric", "counts": [3], "primary": 1}
+{"word": "melody", "counts": [3], "primary": 0}
+{"word": "desire", "counts": [2, 3], "primary": 1}
+{"word": "wanna", "counts": [2], "primary": 0}
+{"word": "gonna", "counts": [2], "primary": 0}
+{"word": "runnin'", "counts": [2], "primary": 0}
+{"word": "dreamin'", "counts": [2], "primary": 0}
+{"word": "'cause", "counts": [1], "primary": 0}
+{"word": "glimmered", "counts": [2], "primary": 0, "oov": true}
+{"word": "glimmerglass", "counts": [3], "primary": 0, "oov": true}
+{"word": "heartstrings", "counts": [2], "primary": 0}
+{"word": "lovesick", "counts": [2], "primary": 0}
+{"word": "skyline", "counts": [2], "primary": 0}
+{"word": "starlit", "counts": [2], "primary": 0}
+{"word": "moonlit", "counts": [2], "primary": 0}
+{"word": "zorblax", "counts": [2], "primary": null, "oov": true}
+{"word": "blorptastic", "counts": [3], "primary": null, "oov": true}
+{"word": "neonlight", "counts": [3], "primary": null, "oov": true}
+{"word": "outrun", "counts": [2], "primary": null}

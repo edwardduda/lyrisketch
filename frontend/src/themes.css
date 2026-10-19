@@ -1,0 +1,255 @@
+/*
+ * Display themes. The settings store sets <html data-theme="…">; "system" resolves to
+ * light or dark from prefers-color-scheme. Every color in the app comes from these tokens.
+ *
+ * Rhyme chips / scheme letters are tinted per group: --hue comes from the group letter,
+ * lightness and chroma from the theme (--chip-*).
+ */
+
+:root,
+:root[data-theme='light'] {
+  --app-bg: #e9e5de;
+  --main-bg: #f3f0ea;
+  --canvas: #fbfaf7;
+  --panel: #f6f3ee;
+  --tool-bg: #ece8e1;
+  --tool-hover: #e5e0d8;
+  --border: #e0dbd2;
+  --border-strong: #c9c3b9;
+  --text: #1f2629;
+  --muted: #7d8380;
+  --faint: #a9aca8;
+  --accent: #2e4a4c;
+  --accent-fg: #f3f5f3;
+  --sidebar-bg: #1e2a2d;
+  --sidebar-fg: #eef1ee;
+  --sidebar-muted: #9fa9a6;
+  --sidebar-hover: #283538;
+  --sidebar-active: #3a4749;
+  --sidebar-line: #34413f;
+  --good: #3e9b5c;
+  --fair: #d1a21f;
+  --poor: #cf4f3c;
+  --seg-strong: #2b3133;
+  --seg-weak: #dbd7d0;
+  --stale: #c6c1b8;
+  --chip-fg-l: 0.5;
+  --chip-bg-l: 0.94;
+  --chip-c: 0.11;
+  --chip-bg-c: 0.035;
+  --shadow: rgb(0 0 0 / 0.14);
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --app-bg: #101416;
+  --main-bg: #161b1d;
+  --canvas: #1c2225;
+  --panel: #192023;
+  --tool-bg: #232a2d;
+  --tool-hover: #2b3336;
+  --border: #2f373a;
+  --border-strong: #46504f;
+  --text: #e6e9e7;
+  --muted: #959d9a;
+  --faint: #6c7472;
+  --accent: #cfe0dc;
+  --accent-fg: #172022;
+  --sidebar-bg: #0f1517;
+  --sidebar-fg: #eef1ee;
+  --sidebar-muted: #8d9895;
+  --sidebar-hover: #1b2427;
+  --sidebar-active: #273235;
+  --sidebar-line: #222c2e;
+  --good: #58b877;
+  --fair: #e2b843;
+  --poor: #e2685a;
+  --seg-strong: #e8ece9;
+  --seg-weak: #3a4245;
+  --stale: #4a5254;
+  --chip-fg-l: 0.82;
+  --chip-bg-l: 0.32;
+  --chip-c: 0.1;
+  --chip-bg-c: 0.05;
+  --shadow: rgb(0 0 0 / 0.45);
+  color-scheme: dark;
+}
+
+:root[data-theme='cyberpunk'] {
+  --app-bg: #0b0614;
+  --main-bg: #120a1f;
+  --canvas: #170d28;
+  --panel: #140b23;
+  --tool-bg: #22123b;
+  --tool-hover: #2c184b;
+  --border: #36215c;
+  --border-strong: #523184;
+  --text: #f4ebff;
+  --muted: #a98fd6;
+  --faint: #6e5b94;
+  --accent: #ff2bd6;
+  --accent-fg: #14001c;
+  --sidebar-bg: #07030e;
+  --sidebar-fg: #f4ebff;
+  --sidebar-muted: #9f86cc;
+  --sidebar-hover: #1a0f2e;
+  --sidebar-active: #2b1652;
+  --sidebar-line: #20133a;
+  --good: #00f5a0;
+  --fair: #ffe600;
+  --poor: #ff3864;
+  --seg-strong: #00e5ff;
+  --seg-weak: #3a2a5e;
+  --stale: #4f3b78;
+  --chip-fg-l: 0.86;
+  --chip-bg-l: 0.3;
+  --chip-c: 0.17;
+  --chip-bg-c: 0.09;
+  --shadow: rgb(255 43 214 / 0.18);
+  color-scheme: dark;
+}
+
+:root[data-theme='frost'] {
+  --app-bg: #dfeaf3;
+  --main-bg: #eaf2f8;
+  --canvas: #f8fbfd;
+  --panel: #f0f6fa;
+  --tool-bg: #e0ebf3;
+  --tool-hover: #d4e3ef;
+  --border: #d1dfea;
+  --border-strong: #b3c7d7;
+  --text: #1a2a39;
+  --muted: #677d91;
+  --faint: #9db0c0;
+  --accent: #2b6a9a;
+  --accent-fg: #f4f9fc;
+  --sidebar-bg: #1c3246;
+  --sidebar-fg: #eaf3fa;
+  --sidebar-muted: #97b1c5;
+  --sidebar-hover: #253f58;
+  --sidebar-active: #325069;
+  --sidebar-line: #2b455e;
+  --good: #2a9a8b;
+  --fair: #c99a1f;
+  --poor: #cc4f45;
+  --seg-strong: #1c3850;
+  --seg-weak: #cddbe7;
+  --stale: #b5c6d4;
+  --chip-fg-l: 0.48;
+  --chip-bg-l: 0.94;
+  --chip-c: 0.1;
+  --chip-bg-c: 0.03;
+  --shadow: rgb(28 50 70 / 0.16);
+  color-scheme: light;
+}
+
+:root[data-theme='sunset'] {
+  --app-bg: #f2dfd2;
+  --main-bg: #faebe1;
+  --canvas: #fff7f1;
+  --panel: #fbede3;
+  --tool-bg: #f5ddcf;
+  --tool-hover: #f0d0bd;
+  --border: #edd2c1;
+  --border-strong: #dcb199;
+  --text: #3a1f1a;
+  --muted: #8f685d;
+  --faint: #c29e90;
+  --accent: #c4513b;
+  --accent-fg: #fff5ef;
+  --sidebar-bg: #3a1e2b;
+  --sidebar-fg: #fbe9e1;
+  --sidebar-muted: #c69fa3;
+  --sidebar-hover: #4a2736;
+  --sidebar-active: #5e3244;
+  --sidebar-line: #4b2a38;
+  --good: #4a965a;
+  --fair: #dc951c;
+  --poor: #c8364a;
+  --seg-strong: #3a1f1a;
+  --seg-weak: #ecd1c1;
+  --stale: #d7b7a6;
+  --chip-fg-l: 0.5;
+  --chip-bg-l: 0.93;
+  --chip-c: 0.12;
+  --chip-bg-c: 0.04;
+  --shadow: rgb(58 30 43 / 0.16);
+  color-scheme: light;
+}
+
+:root[data-theme='midnight'] {
+  --app-bg: #060a15;
+  --main-bg: #0b1121;
+  --canvas: #0f172a;
+  --panel: #0d1426;
+  --tool-bg: #161f35;
+  --tool-hover: #1d2842;
+  --border: #1f2a42;
+  --border-strong: #34425f;
+  --text: #e2e8f5;
+  --muted: #8c99b2;
+  --faint: #59657f;
+  --accent: #8fb4ff;
+  --accent-fg: #0b1426;
+  --sidebar-bg: #04070f;
+  --sidebar-fg: #e2e8f5;
+  --sidebar-muted: #7e8aa3;
+  --sidebar-hover: #101929;
+  --sidebar-active: #1a253e;
+  --sidebar-line: #131c30;
+  --good: #5bcf8b;
+  --fair: #efc24b;
+  --poor: #ef6f5e;
+  --seg-strong: #d9e4ff;
+  --seg-weak: #283450;
+  --stale: #394562;
+  --chip-fg-l: 0.84;
+  --chip-bg-l: 0.3;
+  --chip-c: 0.1;
+  --chip-bg-c: 0.06;
+  --shadow: rgb(0 0 0 / 0.5);
+  color-scheme: dark;
+}
+
+:root[data-theme='sepia'] {
+  --app-bg: #e6d9c0;
+  --main-bg: #efe4ce;
+  --canvas: #f8efdc;
+  --panel: #f2e7d2;
+  --tool-bg: #e9dbc0;
+  --tool-hover: #e1d1b2;
+  --border: #dacaab;
+  --border-strong: #c2ad89;
+  --text: #3b2e1f;
+  --muted: #7c6950;
+  --faint: #ab997e;
+  --accent: #6b4e2d;
+  --accent-fg: #f8efdc;
+  --sidebar-bg: #392d21;
+  --sidebar-fg: #f2e7d2;
+  --sidebar-muted: #b7a588;
+  --sidebar-hover: #45372a;
+  --sidebar-active: #574533;
+  --sidebar-line: #4a3b2c;
+  --good: #5d8845;
+  --fair: #bd861c;
+  --poor: #ad4731;
+  --seg-strong: #3b2e1f;
+  --seg-weak: #dac9ad;
+  --stale: #c5b391;
+  --chip-fg-l: 0.48;
+  --chip-bg-l: 0.92;
+  --chip-c: 0.07;
+  --chip-bg-c: 0.03;
+  --shadow: rgb(57 45 33 / 0.18);
+  color-scheme: light;
+}
+
+/* Per-group tint, shared by the end-of-line chips, the scheme list and the group picker. */
+.seg.rhyme-end,
+.scheme-letter,
+.group-opt {
+  --chip-fg: oklch(var(--chip-fg-l) var(--chip-c) var(--hue, 200));
+  --chip-bg: oklch(var(--chip-bg-l) var(--chip-bg-c) var(--hue, 200));
+  --chip-ring: oklch(0.62 var(--chip-c) var(--hue, 200));
+}

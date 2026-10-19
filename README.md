@@ -1,0 +1,49 @@
+# Songcraft
+
+A distraction-free lyric workspace that checks whether new lyrics structurally fit an
+original scaffold: syllables, stress, meter, parts of speech and rhyme. It doesn't judge
+whether the lyrics are good. That's the songwriter's job.
+
+## Run it
+
+Requires [uv](https://docs.astral.sh/uv/) and Node 20+.
+
+```bash
+uv sync
+uv run uvicorn api.main:app --port 8000 --reload
+```
+
+```bash
+npm --prefix frontend install
+npm --prefix frontend run dev
+```
+
+Open http://localhost:5173. On first start the API seeds a SQLite database
+(`backend/database/songcraft.db`) with the sample projects and the song "Another Tomorrow"
+(Draft 1 is the scaffold, and Draft 2 is a rewrite to compare against it).
+
+## Use it
+
+- **Analyze** (Tools panel or ⌘↵): runs on the current line, its section, or the whole song.
+  Nothing runs while you type.
+- **Compare to scaffold**: on any non-scaffold draft, scores each line against the matching
+  scaffold line. Hover a line to see green / yellow / red feedback; the Line inspector explains why.
+- **Rhyme chips**: the letters after each line. Click one to change its group or rhyme type.
+- **Drafts and revisions**: the bottom strip. The ⋯ menu sets the scaffold. The slider scrubs
+  autosaved revisions.
+
+## Test
+
+```bash
+uv run pytest
+```
+
+```bash
+npm --prefix frontend test
+```
+
+```bash
+uv run python -m backend.eval.run_eval --verbose
+```
+
+See [docs/architecture.md](docs/architecture.md) for the design, scoring formulas and ML roadmap.
