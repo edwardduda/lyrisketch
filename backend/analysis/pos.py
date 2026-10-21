@@ -2,14 +2,13 @@
 
 from functools import lru_cache
 
+import spacy
+
 from .tokenize import Token
 
 
 @lru_cache(maxsize=1)
 def _nlp():
-    # Keep storage and cached-profile routes usable in runtimes without spaCy.
-    import spacy
-
     return spacy.load("en_core_web_sm", disable=["parser", "ner", "lemmatizer"])
 
 

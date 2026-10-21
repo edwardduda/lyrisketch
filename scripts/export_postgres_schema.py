@@ -1,5 +1,7 @@
 """Print the hosted database schema for Supabase's SQL editor. Does not connect."""
 
+from pathlib import Path
+
 from sqlalchemy import MetaData
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import CreateIndex, CreateTable
@@ -27,6 +29,7 @@ def schema_sql() -> str:
                 str(CreateIndex(index, if_not_exists=True).compile(dialect=dialect)) + ";"
             )
         statements.append(f'ALTER TABLE songcraft."{table.name}" ENABLE ROW LEVEL SECURITY;')
+    statements.append((Path(__file__).resolve().parents[1] / "backend/database/supabase_rpc.sql").read_text())
     statements.append("COMMIT;")
     return "\n".join(line.rstrip() for line in "\n\n".join(statements).splitlines()) + "\n"
 

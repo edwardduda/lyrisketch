@@ -1,76 +1,81 @@
-# Cloudflare backend and Supabase
+# Cloudflare and Supabase
 
-The `lyrisketch` Worker serves the React build and the FastAPI API from the same
-origin. Existing `/api` URLs continue to work. PostgreSQL connections use a
-Cloudflare Hyperdrive binding named `HYPERDRIVE`; database credentials stay in
-Hyperdrive and are never included in the frontend or this repository.
+The hosted app uses a TypeScript Cloudflare Worker and Supabase's HTTPS Data API.
+There is no Python runtime, SQLAlchemy connection, Hyperdrive, or container in
+the deployment. The React frontend and `/api` routes share the same origin.
 
-## Current capabilities
+## Connect your database
 
-- Projects, songs, drafts, revisions, rhyme overrides and cached analysis use the
-  existing API and SQLAlchemy code.
-- `/api/health` checks the Worker and reports whether a database binding exists.
-- `/api/ready` verifies a database connection and the application's schema.
-- New analysis, comparison and pronunciation lookup return HTTP 503 with an explicit explanation.
-  The Cloudflare dependency resolver rejected `spacy>=3.8.16` because no usable
-  WebAssembly wheel exists. The pronunciation dictionary is also excluded from
-  Worker startup to stay within memory limits. Scoring has not been replaced
-  with a different model.
-- Normal local development still installs spaCy, its model and Uvicorn into the
-  existing `.venv` with `uv sync`. Pywrangler packages the core runtime dependencies
-  and creates its own ignored build directories.
+1. In the [Supabase SQL editor](https://supabase.com/dashboard/project/gsqecjjzjmsqnjbhfgzw/sql/new),
+   run [supabase-schema.sql](supabase-schema.sql). If you ran an earlier version,
+   run this current file again to add the API functions. Existing tables and data
+   are preserved. This file initializes the schema; it does not migrate changed
+   table definitions in an existing database.
+2. Open the project's **Settings → API Keys** and copy a secret key (`sb_secret_…`).
+   A legacy `service_role` key also works. A browser publishable/anon key cannot
+   call these server-only functions.
+3. In Cloudflare, open **Workers & Pages → lyrisketch → Settings → Variables and
+   Secrets**. Add an encrypted secret named `SUPABASE_SECRET_KEY`. Paste the key
+   directly into that form, never into a source file or chat.
+4. Deploy the Worker. `/api/ready` should return `{"ok":true}`. `/api/health` only
+   reports Worker availability and whether a key is configured.
 
-## Set up your Supabase database
+The project URL is already configured in `wrangler.jsonc`. You do not need a
+database password, connection string, or Hyperdrive configuration.
 
-Project: https://supabase.com/dashboard/project/gsqecjjzjmsqnjbhfgzw
+## Data and transactions
 
-1. Open the SQL editor and run [supabase-schema.sql](supabase-schema.sql).
-   It creates six tables in a private `songcraft` schema, not the exposed `public`
-   schema. Row Level Security is enabled as defense in depth. This does not move
-   your local SQLite songs or insert the demo data.
-2. In Cloudflare's dashboard, open **Storage & databases → Hyperdrive → Create**.
-   Name the configuration `lyrisketch-supabase`.
-3. In Supabase, click **Connect** and select **Session pooler**. Supply that host,
-   port `5432`, database `postgres`, the displayed username (which includes the
-   project reference), and database password directly to Hyperdrive's form.
-   Use TLS to the origin and disable Hyperdrive query caching so autosaves and
-   reads immediately agree. Do not paste the password into chat or source files.
-4. Add the returned Hyperdrive configuration ID to `wrangler.jsonc`:
+Tables live in a private `songcraft` schema with Row Level Security enabled.
+`public.songcraft_api` exposes the application's operations over the Data API.
+It uses invoker privileges and can only be executed with the server role. Public
+and signed-in browser roles have no execute permission. Frontend code never
+receives the server key.
 
-   ```json
-   "hyperdrive": [{"binding": "HYPERDRIVE", "id": "YOUR_CONFIG_ID"}]
-   ```
+Multi-record operations run inside a single database function call: creating a
+song creates its scaffold and initial revision atomically; autosave coalesces
+revisions; scaffold changes and deletes retain their guards. Foreign keys cascade
+related deletions. The SQL source is `backend/database/supabase_rpc.sql`.
 
-5. Redeploy and check `/api/ready`. It should return `{"ok":true}`. A successful
-   `/api/health` response alone does not prove the database is connected.
+This is currently a shared workspace without user accounts. Use Cloudflare Access
+to restrict the site before storing private lyrics. Per-user Supabase Auth and
+ownership policies can be added separately.
 
-The schema owner can access the tables through the server-side connection.
-Supabase's frontend API keys are not database connection credentials and are not
-needed for this deployment. The current app is a single shared workspace without
-user accounts; protect the deployed site with Cloudflare Access before adding
-private lyrics. Supabase login and per-user ownership are separate work.
+## Analysis
 
-## Build and deploy
+Saving, editing, projects, drafts, revisions and manual rhyme groups are supported.
+Cloud lyric analysis is not enabled yet. Analyze/Compare return an explicit 503
+without changing the draft. The frontend receives unscored lines, never fabricated
+scores. The old Python analyzer remains available locally for reference; its spaCy
+dependency cannot be packaged for Python Workers.
+
+## Develop, test and deploy
 
 ```bash
-uv sync --locked
 npm --prefix frontend ci
+cp .dev.vars.example .dev.vars
+# Fill in SUPABASE_SECRET_KEY privately in .dev.vars.
 npm --prefix frontend run build
-uv run --no-sync pywrangler deploy
+npm --prefix frontend run dev:api
 ```
 
-Cloudflare Builds uses the repository root, with:
+In a second terminal run `npm --prefix frontend run dev` and open localhost:5173.
+The existing Vite proxy sends `/api` to the Worker on port 8000.
 
-- Build command: `npm --prefix frontend ci && npm --prefix frontend run build`
-- Deploy command: `uv run --no-default-groups --group dev pywrangler deploy`
+```bash
+npm --prefix frontend test
+npm --prefix frontend run check:worker
+npm --prefix frontend run build
+npm --prefix frontend run deploy
+```
 
-The deploy command excludes the local native dependencies. `pylock.toml` pins the
-Worker's WebAssembly packages; `uv.lock` pins the normal project environment.
+Cloudflare Builds uses root directory `frontend`, build command `npm run check:worker && npm run build`,
+and deploy command `npm run deploy`. Generated binding types are refreshed with
+`npm --prefix frontend run types:worker`.
 
-To regenerate the SQL for an empty hosted database after model changes:
+API tests use embedded PostgreSQL (PGlite), exercise the real SQL functions, and
+never connect to your Supabase project. The schema export can be regenerated from
+the legacy Python models and SQL source with:
 
 ```bash
 uv run python -m scripts.export_postgres_schema > docs/supabase-schema.sql
 ```
-
-The export is initial setup SQL, not an upgrade migration for existing tables.

@@ -1,0 +1,3 @@
+# Local development only. Copy to .dev.vars and fill in your Supabase secret key.
+# In production, add this as an encrypted Cloudflare Worker secret instead.
+SUPABASE_SECRET_KEY=""

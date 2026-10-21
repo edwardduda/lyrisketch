@@ -6,6 +6,12 @@ whether the lyrics are good. That's the songwriter's job.
 
 ## Run it
 
+The hosted version uses a TypeScript Cloudflare Worker and Supabase's Data API.
+See [docs/cloudflare.md](docs/cloudflare.md) for database setup, local development,
+tests and deployment. No Python server is needed for the hosted version.
+
+## Legacy local analyzer
+
 Requires [uv](https://docs.astral.sh/uv/) and Node 20+.
 
 ```bash
