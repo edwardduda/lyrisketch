@@ -1,10 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import { keys } from '../api/hooks'
 import type { RhymeType } from '../api/types'
 import { groupHue, RHYME_LABELS } from '../lib/format'
 import { useUI } from '../store'
+import { useFloatingPanel } from '../lib/useFloatingPanel'
 
 const GROUPS = 'ABCDEFGH'.split('')
 const TYPES: RhymeType[] = ['perfect', 'slant', 'assonance', 'consonance', 'identical', 'weak', 'none']
@@ -14,7 +15,7 @@ export function RhymePopover() {
   const target = useUI((s) => s.rhymeEdit)
   const draftId = useUI((s) => s.draftId)
   const set = useUI((s) => s.set)
-  const ref = useRef<HTMLDivElement>(null)
+  const { ref, style } = useFloatingPanel(!!target, target ?? { x: 0, y: 0 })
   const [group, setGroup] = useState<string | null>(null)
   const [type, setType] = useState<RhymeType | null>(null)
 
@@ -25,17 +26,17 @@ export function RhymePopover() {
 
   useEffect(() => {
     if (!target) return
-    const close = (e: MouseEvent) => {
+    const close = (e: PointerEvent) => {
       if (!ref.current?.contains(e.target as Node)) set({ rhymeEdit: null })
     }
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && set({ rhymeEdit: null })
-    document.addEventListener('mousedown', close)
+    document.addEventListener('pointerdown', close)
     document.addEventListener('keydown', esc)
     return () => {
-      document.removeEventListener('mousedown', close)
+      document.removeEventListener('pointerdown', close)
       document.removeEventListener('keydown', esc)
     }
-  }, [target, set])
+  }, [target, set, ref])
 
   if (!target || draftId == null) return null
 
@@ -45,9 +46,8 @@ export function RhymePopover() {
     set({ rhymeEdit: null })
   }
 
-  const left = Math.min(target.x - 220, window.innerWidth - 260)
   return (
-    <div ref={ref} className="popover" style={{ left: Math.max(12, left), top: target.y + 8 }}>
+    <div ref={ref} className="popover" style={style} role="dialog" aria-label="Edit rhyme">
       <div className="popover-label">Rhyme group</div>
       <div className="group-picker">
         {GROUPS.map((g) => (
@@ -62,7 +62,7 @@ export function RhymePopover() {
         ))}
       </div>
       <div className="popover-label">Rhyme type</div>
-      <select value={type ?? ''} onChange={(e) => setType((e.target.value || null) as RhymeType | null)}>
+      <select aria-label="Rhyme type" value={type ?? ''} onChange={(e) => setType((e.target.value || null) as RhymeType | null)}>
         <option value="">Detected</option>
         {TYPES.map((t) => (
           <option key={t} value={t}>

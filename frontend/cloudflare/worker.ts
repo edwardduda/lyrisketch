@@ -1,5 +1,7 @@
 import { z } from 'zod'
-import type { DraftAnalysis, RhymeType } from '../src/api/types'
+import { ANALYZER_VERSION, AnalysisLimitError, buildAnalysis, computeProfiles, expandSections, lyricLines, lineHash, tokens } from './analysis'
+import type { AnalysisContext } from './analysis'
+import { wordProfile } from './phonetics'
 
 // The database secret is optional until it is added through Cloudflare settings.
 export type WorkerEnv = Env & { SUPABASE_SECRET_KEY?: string }
@@ -11,6 +13,7 @@ const songIn = z.object({ project_id: id, title: z.string().max(200).default('Un
 const songPatch = z.object({ project_id: id.optional(), title: z.string().max(200).optional() })
 const draftIn = z.object({ name: z.string().max(120).optional(), copy_from: id.optional() })
 const draftPatch = z.object({ name: z.string().max(120).optional(), content: z.string().optional() })
+const analyzeIn = z.object({ draft_id: id, content: z.string().optional(), line_numbers: z.array(z.number().int().nonnegative()).max(1000).nullable().optional() })
 const rhymeIn = z.object({ align_key: z.string().min(1).max(120), group: z.string().max(8).nullable(), type: z.enum(['identical', 'perfect', 'slant', 'assonance', 'consonance', 'weak', 'none']).nullable() })
 
 class ApiError extends Error {
@@ -81,47 +84,47 @@ export async function rpc(env: WorkerEnv, action: string, data: Record<string, u
   return utcDates(result)
 }
 
-interface AnalysisContext {
-  draft: { content: string; is_scaffold: boolean; overrides: { align_key: string; group_label: string | null; rhyme_type: RhymeType | null }[] }
-  scaffold: unknown | null
-}
-
-/** Until a cloud analyzer is enabled, every lyric line is explicitly unscored. */
-export function unscoredAnalysis(context: AnalysisContext): DraftAnalysis {
-  const lines: DraftAnalysis['lines'] = []
-  const sections = new Map<number, DraftAnalysis['sections'][number]>()
-  let section = 'Untitled', sectionIndex = 0, lineIndex = 0, seenHeader = false
-  const occurrences = new Map<string, number>()
-  const overrides = new Map(context.draft.overrides.map(o => [o.align_key, o]))
-  for (const [lineNumber, text] of context.draft.content.split('\n').entries()) {
-    const header = /^\s*\[([^\]]+)\]\s*$/.exec(text)
-    if (header) {
-      if (seenHeader || lines.length) sectionIndex++
-      seenHeader = true; section = header[1].trim(); lineIndex = 0
-      occurrences.set(section.toLowerCase(), (occurrences.get(section.toLowerCase()) ?? 0) + 1)
-      continue
-    }
-    if (!/[A-Za-z0-9]/.test(text)) continue
-    const alignKey = `${section.toLowerCase()}#${occurrences.get(section.toLowerCase()) ?? 1}/${lineIndex}`
-    const override = overrides.get(alignKey)
-    lines.push({ text, position: { line_number: lineNumber, section, section_index: sectionIndex, line_index: lineIndex++, align_key: alignKey },
-      profile: null, comparison: null, rhyme: override ? { group: override.group_label, type: override.rhyme_type, score: 0, tail: [], overridden: true } : null })
-    if (!sections.has(sectionIndex)) sections.set(sectionIndex, { label: section, section_index: sectionIndex, scheme: '' })
-    sections.get(sectionIndex)!.scheme += override?.group_label ?? '-'
-  }
-  return { lines, sections: [...sections.values()], is_scaffold: context.draft.is_scaffold, has_scaffold: context.scaffold != null }
-}
-
 export async function handleApi(request: Request, env: WorkerEnv, fetcher: typeof fetch = networkFetch): Promise<Response> {
   const url = new URL(request.url)
   const path = url.pathname.replace(/\/$/, '')
   const method = request.method
   const call = (action: string, data: Record<string, unknown> = {}) => rpc(env, action, data, fetcher)
   try {
-    if (method === 'GET' && path === '/api/health') return json({ ok: true, runtime: 'cloudflare', database_configured: Boolean(env.SUPABASE_SECRET_KEY), analysis_available: false })
+    if (method === 'GET' && path === '/api/health') return json({ ok: true, runtime: 'cloudflare', database_configured: Boolean(env.SUPABASE_SECRET_KEY), analysis_available: true, analyzer_version: ANALYZER_VERSION })
     if (method === 'GET' && path === '/api/ready') return json(await call('ready'))
-    if ((method === 'POST' && ['/api/analysis/analyze', '/api/analysis/compare'].includes(path)) || path.startsWith('/api/analysis/word/')) {
-      throw new ApiError(503, 'Lyric analysis is not enabled on this deployment yet. Your lyrics can still be saved and edited.')
+    if (method === 'GET' && path.startsWith('/api/analysis/word/')) {
+      const word = z.string().min(1).max(120).regex(/^['’]?[A-Za-z0-9]+(?:['’][A-Za-z]+)*['’]?$/).parse(decodeURIComponent(path.slice('/api/analysis/word/'.length)))
+      return json(wordProfile(word))
+    }
+    if (method === 'POST' && ['/api/analysis/analyze', '/api/analysis/compare'].includes(path)) {
+      const input = analyzeIn.parse(await body(request))
+      const context = await call('analysis.context', { draft_id: input.draft_id }) as AnalysisContext
+      const compare = path.endsWith('/compare')
+      if (compare && (!context.scaffold || context.draft.is_scaffold)) throw new ApiError(409, 'Comparison needs a different draft marked as the scaffold.')
+      const expectedContent = context.draft.content
+      if (input.content !== undefined) context.draft.content = input.content
+      const all = lyricLines(context.draft.content)
+      if (all.length > 500) throw new AnalysisLimitError('Analyze songs of at most 500 lyric lines. Split this song into smaller drafts.')
+      if (all.reduce((n, l) => n + tokens(l.text).length, 0) > 4000) throw new AnalysisLimitError('Analyze drafts of at most 4,000 words. Split this song into smaller drafts.')
+      const selected = compare ? expandSections(all, input.line_numbers ?? null) : all.filter(l => input.line_numbers == null || input.line_numbers.includes(l.position.line_number))
+      const profiles = computeProfiles(context.draft, selected)
+      const keys = new Set(selected.map(l => l.position.align_key))
+      const refAll = compare && context.scaffold ? lyricLines(context.scaffold.content) : []
+      if (refAll.length > 500) throw new AnalysisLimitError('The scaffold has too many lyric lines to compare. Split it into smaller drafts.')
+      if (refAll.reduce((n, l) => n + tokens(l.text).length, 0) > 4000) throw new AnalysisLimitError('The scaffold has too many words to compare. Split it into smaller drafts.')
+      const refSelected = compare ? expandSections(refAll, refAll.filter(l => keys.has(l.position.align_key)).map(l => l.position.line_number)) : []
+      const refProfiles = compare && context.scaffold ? computeProfiles(context.scaffold, refSelected) : []
+      // The database checks both snapshots before atomically saving text and profiles.
+      const saved = await call('analysis.commit', {
+        draft_id: input.draft_id, expected_content: expectedContent,
+        ...(input.content !== undefined ? { content: input.content } : {}),
+        analyzer_version: ANALYZER_VERSION, profiles,
+        live_hashes: all.map(l => lineHash(l.text)),
+        scaffold_id: compare ? context.scaffold!.id : null,
+        scaffold_content: compare ? context.scaffold!.content : null,
+        scaffold_profiles: refProfiles, scaffold_live_hashes: refAll.map(l => lineHash(l.text)),
+      }) as AnalysisContext
+      return json(buildAnalysis(saved))
     }
     if (path === '/api/projects') {
       if (method === 'GET') return json(await call('projects.list'))
@@ -159,12 +162,14 @@ export async function handleApi(request: Request, env: WorkerEnv, fetcher: typeo
       if (suffix === 'scaffold' && method === 'POST') return json(await call('drafts.scaffold', data))
       if (suffix === 'revisions' && match[3] && method === 'POST') return json(await call('revisions.restore', { ...data, revision_id: id.parse(match[3]) }))
       if (suffix === 'revisions' && !match[3] && method === 'GET') return json(await call('revisions.list', data))
-      if (suffix === 'analysis' && method === 'GET') return json(unscoredAnalysis(await call('analysis.context', data) as AnalysisContext))
-      if (suffix === 'rhymes' && method === 'PUT') return json(unscoredAnalysis(await call('rhymes.set', { ...rhymeIn.parse(await body(request)), ...data }) as AnalysisContext))
+      if (suffix === 'analysis' && method === 'GET') return json(buildAnalysis(await call('analysis.context', data) as AnalysisContext))
+      if (suffix === 'rhymes' && method === 'PUT') return json(buildAnalysis(await call('rhymes.set', { ...rhymeIn.parse(await body(request)), ...data }) as AnalysisContext))
     }
     throw new ApiError(404, 'API route not found.')
   } catch (error) {
     if (error instanceof z.ZodError) return json({ detail: 'Invalid request data.', errors: error.issues }, 422)
+    if (error instanceof AnalysisLimitError) return json({ detail: error.message }, 422)
+    if (error instanceof URIError) return json({ detail: 'Invalid word encoding.' }, 400)
     if (error instanceof ApiError) return json({ detail: error.message }, error.status)
     console.error(JSON.stringify({ event: 'api_error', type: error instanceof Error ? error.name : 'unknown' }))
     return json({ detail: 'The request could not be completed.' }, 500)

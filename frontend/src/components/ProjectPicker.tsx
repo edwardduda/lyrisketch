@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useProjects } from '../api/hooks'
 import type { SongDetail } from '../api/types'
 import { useProjectActions } from '../lib/useProjectActions'
+import { useFloatingPanel } from '../lib/useFloatingPanel'
 
 /** The song's project breadcrumb; opens a menu to move the song to another project. */
 export function ProjectPicker({ song }: { song: SongDetail }) {
@@ -10,18 +11,19 @@ export function ProjectPicker({ song }: { song: SongDetail }) {
   const { moveSong } = useProjectActions()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const { ref: menuPanelRef, style: menuStyle } = useFloatingPanel(open, ref)
   const project = projects.find((p) => p.id === song.project_id)
 
   useEffect(() => {
     if (!open) return
-    const close = (e: MouseEvent) => {
+    const close = (e: PointerEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false)
     }
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
-    document.addEventListener('mousedown', close)
+    document.addEventListener('pointerdown', close)
     document.addEventListener('keydown', esc)
     return () => {
-      document.removeEventListener('mousedown', close)
+      document.removeEventListener('pointerdown', close)
       document.removeEventListener('keydown', esc)
     }
   }, [open])
@@ -36,11 +38,11 @@ export function ProjectPicker({ song }: { song: SongDetail }) {
         title="Move to another project"
       >
         <Folder size={15} fill="currentColor" strokeWidth={0} />
-        {project?.name ?? '—'}
+        <span className="breadcrumb-name">{project?.name ?? '—'}</span>
         <ChevronDown size={13} />
       </button>
       {open && (
-        <div className="menu left" role="menu">
+        <div className="menu left" role="menu" ref={menuPanelRef} style={menuStyle}>
           <div className="menu-label">Move to project</div>
           {projects.map((p) => (
             <button

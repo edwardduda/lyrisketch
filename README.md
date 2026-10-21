@@ -8,7 +8,7 @@ whether the lyrics are good. That's the songwriter's job.
 
 The hosted version uses a TypeScript Cloudflare Worker and Supabase's Data API.
 See [docs/cloudflare.md](docs/cloudflare.md) for database setup, local development,
-tests and deployment. No Python server is needed for the hosted version.
+tests and deployment. All analysis tools run in the Worker; no Python server is needed for the hosted version.
 
 ## Legacy local analyzer
 

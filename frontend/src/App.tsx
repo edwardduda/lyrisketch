@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { History, RotateCcw, ServerOff } from 'lucide-react'
+import { History, PanelLeft, RotateCcw, ServerOff } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { api, OFFLINE_EVENT } from './api/client'
@@ -133,10 +133,43 @@ export default function App() {
   }, [song, draftId, setDraft])
 
   useEffect(() => {
-    // Collapse panels on narrow screens at startup.
-    if (window.innerWidth < 1180) set({ toolsOpen: false })
-    if (window.innerWidth < 820) set({ sidebarOpen: false })
+    const narrow = window.matchMedia('(max-width: 820px)')
+    const compact = window.matchMedia('(max-width: 1180px)')
+    const collapseSidebar = () => {
+      if (narrow.matches) set({ sidebarOpen: false })
+    }
+    const collapseTools = () => {
+      if (compact.matches) set({ toolsOpen: false })
+    }
+    collapseSidebar()
+    collapseTools()
+    narrow.addEventListener('change', collapseSidebar)
+    compact.addEventListener('change', collapseTools)
+    const resize = () => {
+      const height = window.visualViewport?.height ?? window.innerHeight
+      document.documentElement.style.setProperty('--app-height', `${height}px`)
+    }
+    resize()
+    window.visualViewport?.addEventListener('resize', resize)
+    window.addEventListener('resize', resize)
+    return () => {
+      narrow.removeEventListener('change', collapseSidebar)
+      compact.removeEventListener('change', collapseTools)
+      window.visualViewport?.removeEventListener('resize', resize)
+      window.removeEventListener('resize', resize)
+      document.documentElement.style.removeProperty('--app-height')
+    }
   }, [set])
+
+  useEffect(() => {
+    const closePanels = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || useUI.getState().rhymeEdit || settingsOpen) return
+      if (window.matchMedia('(max-width: 1180px)').matches) set({ toolsOpen: false })
+      if (window.matchMedia('(max-width: 820px)').matches) set({ sidebarOpen: false })
+    }
+    document.addEventListener('keydown', closePanels)
+    return () => document.removeEventListener('keydown', closePanels)
+  }, [set, settingsOpen])
 
   return (
     <div className={`app${sidebarOpen ? '' : ' no-sidebar'}${toolsOpen ? '' : ' no-tools'}`}>
@@ -171,13 +204,29 @@ export default function App() {
             <DraftStrip song={song} />
           </>
         ) : (
-          <div className="canvas-empty">
-            {offline || checking
-              ? ''
-              : projects.length
-                ? 'Choose a song, or press + next to Works to start a new one.'
-                : 'Create a project with the + next to Projects to get started.'}
-          </div>
+          <>
+            <header className="topbar empty-topbar">
+              {!sidebarOpen && (
+                <button
+                  className="icon-btn"
+                  aria-label="Show sidebar"
+                  aria-controls="song-sidebar"
+                  aria-expanded={sidebarOpen}
+                  onClick={() => set({ sidebarOpen: true })}
+                >
+                  <PanelLeft size={18} />
+                </button>
+              )}
+              <span className="song-heading">LyriSketch</span>
+            </header>
+            <div className="canvas-empty">
+              {offline || checking
+                ? ''
+                : projects.length
+                  ? 'Choose a song, or press + next to Works to start a new one.'
+                  : 'Create a project with the + next to Projects to get started.'}
+            </div>
+          </>
         )}
       </main>
       <RhymePopover />

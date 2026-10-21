@@ -50,8 +50,8 @@ CREATE TABLE IF NOT EXISTS songcraft.line_analyses (
 	profile_json TEXT NOT NULL,
 	created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL,
 	PRIMARY KEY (id),
-	UNIQUE (draft_id, text_hash),
-	FOREIGN KEY(draft_id) REFERENCES songcraft.drafts (id) ON DELETE CASCADE
+	FOREIGN KEY(draft_id) REFERENCES songcraft.drafts (id) ON DELETE CASCADE,
+	UNIQUE (draft_id, text_hash)
 );
 
 CREATE INDEX IF NOT EXISTS ix_songcraft_line_analyses_text_hash ON songcraft.line_analyses (text_hash);
@@ -76,8 +76,8 @@ CREATE TABLE IF NOT EXISTS songcraft.rhyme_overrides (
 	group_label VARCHAR(8),
 	rhyme_type VARCHAR(20),
 	PRIMARY KEY (id),
-	UNIQUE (draft_id, align_key),
-	FOREIGN KEY(draft_id) REFERENCES songcraft.drafts (id) ON DELETE CASCADE
+	FOREIGN KEY(draft_id) REFERENCES songcraft.drafts (id) ON DELETE CASCADE,
+	UNIQUE (draft_id, align_key)
 );
 
 ALTER TABLE songcraft."rhyme_overrides" ENABLE ROW LEVEL SECURITY;
@@ -143,6 +143,21 @@ BEGIN
 END;
 $$;
 
+-- Profiles are produced by the Worker, and can only be persisted by the server role.
+CREATE OR REPLACE FUNCTION songcraft.store_profiles(did integer, version text, profiles jsonb, live_hashes jsonb)
+RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+BEGIN
+  DELETE FROM songcraft.line_analyses a WHERE a.draft_id = did
+    AND (a.analyzer_version <> version OR a.text_hash NOT IN (SELECT jsonb_array_elements_text(live_hashes)));
+  INSERT INTO songcraft.line_analyses(draft_id, text_hash, analyzer_version, profile_json, created_at)
+    SELECT did, p->>'text_hash', version, p::text, timezone('utc', clock_timestamp())
+    FROM jsonb_array_elements(profiles) p
+    ON CONFLICT(draft_id, text_hash) DO UPDATE SET
+      analyzer_version = EXCLUDED.analyzer_version, profile_json = EXCLUDED.profile_json,
+      created_at = EXCLUDED.created_at;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.songcraft_api(action text, data jsonb DEFAULT '{}'::jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
@@ -157,6 +172,7 @@ DECLARE
   t timestamp := timezone('utc', clock_timestamp());
   content text := COALESCE(data->>'content', '');
   ordinal integer;
+  scaffold songcraft.drafts%ROWTYPE;
   result jsonb;
 BEGIN
   CASE action
@@ -238,6 +254,9 @@ BEGIN
     END IF;
   END IF;
 
+  -- All draft operations lock the song before the draft. This also serializes
+  -- saves and scaffold switches against analysis without a lock-order deadlock.
+  PERFORM 1 FROM songcraft.songs WHERE id = (SELECT song_id FROM songcraft.drafts WHERE id = did) FOR UPDATE;
   SELECT * INTO d FROM songcraft.drafts WHERE id = did FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Draft not found' USING ERRCODE = 'P0002'; END IF;
   CASE action
@@ -268,6 +287,23 @@ BEGIN
     PERFORM songcraft.save_content(did, r.content);
     SELECT to_jsonb(x) INTO result FROM songcraft.drafts x WHERE x.id = did;
     RETURN result;
+  WHEN 'analysis.commit' THEN
+    IF d.content IS DISTINCT FROM data->>'expected_content' THEN
+      RAISE EXCEPTION 'This draft changed during analysis. Run analysis again.' USING ERRCODE = 'P0001';
+    END IF;
+    IF data->>'scaffold_id' IS NOT NULL THEN
+      SELECT * INTO scaffold FROM songcraft.drafts WHERE song_id = d.song_id AND is_scaffold FOR UPDATE;
+      IF NOT FOUND OR scaffold.id <> (data->>'scaffold_id')::integer OR scaffold.id = did
+         OR scaffold.content IS DISTINCT FROM data->>'scaffold_content' THEN
+        RAISE EXCEPTION 'The scaffold changed during analysis. Run comparison again.' USING ERRCODE = 'P0001';
+      END IF;
+    END IF;
+    IF data ? 'content' THEN PERFORM songcraft.save_content(did, content); END IF;
+    PERFORM songcraft.store_profiles(did, data->>'analyzer_version', data->'profiles', data->'live_hashes');
+    IF data->>'scaffold_id' IS NOT NULL THEN
+      PERFORM songcraft.store_profiles(scaffold.id, data->>'analyzer_version', data->'scaffold_profiles', data->'scaffold_live_hashes');
+    END IF;
+    RETURN songcraft.analysis_context(did);
   WHEN 'analysis.context' THEN RETURN songcraft.analysis_context(did);
   WHEN 'rhymes.set' THEN
     IF data->>'group' IS NULL AND data->>'type' IS NULL THEN

@@ -42,11 +42,35 @@ ownership policies can be added separately.
 
 ## Analysis
 
-Saving, editing, projects, drafts, revisions and manual rhyme groups are supported.
-Cloud lyric analysis is not enabled yet. Analyze/Compare return an explicit 503
-without changing the draft. The frontend receives unscored lines, never fabricated
-scores. The old Python analyzer remains available locally for reference; its spaCy
-dependency cannot be packaged for Python Workers.
+Analyze, Compare, word pronunciation lookup, syllable counts and variants, stress,
+meter, POS shape, section rhyme schemes and manual rhyme groups run in the
+TypeScript Worker. No Python server or external AI API is required.
+
+The bundled CMU pronunciation dictionary retains the local analyzer's exact
+syllable boundaries. Derived suffixes/compounds and unknown-word estimates are
+available; estimated pronunciations retain their lower confidence. Contextual
+POS tags come from [Wink NLP](https://winkjs.org/wink-nlp/processing-pipeline.html)
+instead of spaCy, so grammar tags and scores can differ from the local Python
+analyzer. A separate analyzer version prevents mixing their cached profiles.
+The dictionary and its license are committed under `frontend/cloudflare/data/`;
+regenerate with `.venv/bin/python scripts/export_worker_dictionary.py` when updating
+CMUdict or syllabify. Deployment does not require Python.
+
+Results persist in Supabase's existing `line_analyses` table. GET analysis only
+reads stored results. Changed lines, unknown analyzer versions and unmatched
+scaffold lines remain unscored. Compare expands a selection to its sections and
+analyzes corresponding scaffold sections so rhyme partners have profiles.
+
+**Existing deployments:** run the updated `backend/database/supabase_rpc.sql` in
+the project's SQL editor inside `BEGIN;` / `COMMIT;` before deploying the Worker.
+This adds profile persistence and snapshot checks without changing table data or
+browser permissions. The complete `docs/supabase-schema.sql` also includes this
+update for a fresh install. If a draft or scaffold changes while analysis is
+running, its commit returns 409; rerun analysis on the latest text.
+
+Analysis accepts up to 500 lyric lines and 4,000 words per draft, 150 words / 2,000 characters
+and 256 syllables per line. Requests beyond these limits return 422 without saving
+submitted content or partial results. Limits bound rhyme and alignment work.
 
 ## Develop, test and deploy
 

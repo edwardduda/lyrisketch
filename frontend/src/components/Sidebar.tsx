@@ -60,7 +60,7 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
   }
 
   return (
-    <aside className="sidebar">
+    <aside className="sidebar" id="song-sidebar" aria-label="Projects and songs">
       <div className="sidebar-head">
         <div className="wordmark">LyriSketch</div>
         <button
@@ -217,7 +217,10 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
             <li key={s.id} className="row">
               <button
                 className={`song-item${s.id === songId ? ' active' : ''}`}
-                onClick={() => openSong(s.id, s.project_id)}
+                onClick={() => {
+                  openSong(s.id, s.project_id)
+                  if (window.matchMedia('(max-width: 820px)').matches) set({ sidebarOpen: false })
+                }}
                 draggable
                 onDragStart={(e) => {
                   e.dataTransfer.setData(SONG_DRAG_TYPE, String(s.id))

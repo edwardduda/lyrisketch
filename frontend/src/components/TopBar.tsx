@@ -16,6 +16,7 @@ import { api } from '../api/client'
 import { keys } from '../api/hooks'
 import type { Draft, SongDetail } from '../api/types'
 import { relativeTime } from '../lib/format'
+import { useFloatingPanel } from '../lib/useFloatingPanel'
 import { ProjectPicker } from './ProjectPicker'
 import { useDelete } from '../lib/useDelete'
 import { editorBridge, useUI } from '../store'
@@ -38,6 +39,7 @@ export function TopBar({ song, draft }: { song: SongDetail; draft: Draft | undef
   const [menuOpen, setMenuOpen] = useState(false)
   const [copied, setCopied] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
+  const { ref: menuPanelRef, style: menuStyle } = useFloatingPanel(menuOpen && !!draft, menuRef, 'right')
   const now = useNow()
   const { deleteSong } = useDelete()
 
@@ -45,11 +47,16 @@ export function TopBar({ song, draft }: { song: SongDetail; draft: Draft | undef
 
   useEffect(() => {
     if (!menuOpen) return
-    const close = (e: MouseEvent) => {
+    const close = (e: PointerEvent) => {
       if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false)
     }
-    document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setMenuOpen(false)
+    document.addEventListener('pointerdown', close)
+    document.addEventListener('keydown', esc)
+    return () => {
+      document.removeEventListener('pointerdown', close)
+      document.removeEventListener('keydown', esc)
+    }
   }, [menuOpen])
 
   const refreshSong = () =>
@@ -90,12 +97,18 @@ export function TopBar({ song, draft }: { song: SongDetail; draft: Draft | undef
   return (
     <header className="topbar">
       {!sidebarOpen && (
-        <button className="icon-btn" onClick={() => set({ sidebarOpen: true })} aria-label="Show sidebar">
+        <button
+          className="icon-btn sidebar-toggle"
+          onClick={() => set({ sidebarOpen: true, ...(window.matchMedia('(max-width: 820px)').matches ? { toolsOpen: false } : {}) })}
+          aria-label="Show sidebar"
+          aria-expanded={sidebarOpen}
+          aria-controls="song-sidebar"
+        >
           <PanelLeft size={18} />
         </button>
       )}
       <button
-        className="icon-btn"
+        className="icon-btn back-btn"
         onClick={goBack}
         disabled={!songHistory.length}
         aria-label="Back to previous song"
@@ -107,6 +120,7 @@ export function TopBar({ song, draft }: { song: SongDetail; draft: Draft | undef
           {editing ? (
             <input
               className="title-input"
+              aria-label="Song title"
               autoFocus
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -131,21 +145,22 @@ export function TopBar({ song, draft }: { song: SongDetail; draft: Draft | undef
         <ProjectPicker song={song} />
       </div>
 
-      <div className="save-state">
+      <div className="save-state" role="status" title={status.text}>
         {status.icon}
         <span>{status.text}</span>
       </div>
       <span className="divider" />
-      <button className="share-btn" onClick={share}>
+      <button className="share-btn" onClick={share} aria-label={copied ? 'Lyrics copied' : 'Copy lyrics'}>
         {copied ? <Copy size={16} /> : <Link2 size={16} />}
         {copied ? 'Copied' : 'Share'}
       </button>
-      <div className="menu-anchor" ref={menuRef}>
-        <button className="icon-btn boxed" onClick={() => setMenuOpen(!menuOpen)} aria-label="More">
+      <div className="menu-anchor song-menu" ref={menuRef}>
+        <button className="icon-btn boxed" onClick={() => setMenuOpen(!menuOpen)} aria-label="More" aria-haspopup="menu" aria-expanded={menuOpen}>
           <MoreHorizontal size={18} />
         </button>
         {menuOpen && draft && (
-          <div className="menu" role="menu">
+          <div className="menu" role="menu" ref={menuPanelRef} style={menuStyle}>
+            <button onClick={() => action(share)}>Copy lyrics</button>
             <button
               disabled={draft.is_scaffold}
               onClick={() =>
@@ -213,7 +228,12 @@ export function TopBar({ song, draft }: { song: SongDetail; draft: Draft | undef
         )}
       </div>
       {!toolsOpen && (
-        <button className="tools-btn" onClick={() => set({ toolsOpen: true })}>
+        <button
+          className="tools-btn"
+          onClick={() => set({ toolsOpen: true, ...(window.matchMedia('(max-width: 820px)').matches ? { sidebarOpen: false } : {}) })}
+          aria-expanded={toolsOpen}
+          aria-controls="song-tools"
+        >
           <PanelRight size={16} /> Tools
         </button>
       )}

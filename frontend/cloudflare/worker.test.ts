@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
-import { handleApi, unscoredAnalysis } from './worker'
+import { handleApi } from './worker'
+import { buildAnalysis, ANALYZER_VERSION } from './analysis'
 import type { WorkerEnv } from './worker'
 
 const database = new PGlite()
@@ -104,7 +105,7 @@ describe('Cloudflare API backed by real PostgreSQL functions', () => {
     expect((await request(`/drafts/${first}`)).status).toBe(404)
   })
 
-  test('manual rhyme overrides round-trip while all analysis stays unscored', async () => {
+  test('manual rhyme overrides round-trip before analysis', async () => {
     const song = await newSong()
     const draft = song.drafts[0].id
     await send(`/drafts/${draft}`, 'PUT', { content: '[Verse 1]\nClouds above\n\n[Verse 1]\nCity below' })
@@ -112,10 +113,69 @@ describe('Cloudflare API backed by real PostgreSQL functions', () => {
     expect(result.lines[0].rhyme.group).toBe('A')
     expect(result.lines[1].position.align_key).toBe('verse 1#2/0')
     expect(result.lines.every((l: any) => l.profile === null && l.comparison === null)).toBe(true)
-    const before = calls.length
-    expect((await request('/analysis/analyze', 'POST', { draft_id: draft, content: 'Do not save' })).status).toBe(503)
-    expect(calls.length).toBe(before)
-    expect((await send(`/drafts/${draft}`)).content).toContain('Clouds above')
+
+  })
+
+  test('analyze selections, persist results, invalidate edits, and look up words', async () => {
+    const song = await newSong(), draft = song.drafts[0].id
+    const content = '[Verse]\nHello sky\nSay goodbye\n[Chorus]\nKeep the light'
+    let result = await send('/analysis/analyze', 'POST', { draft_id: draft, content, line_numbers: [1] })
+    expect(result.lines.map((l: any) => !!l.profile)).toEqual([true, false, false])
+    expect(result.lines[0].profile.words[0].source).toBe('cmudict')
+    expect((await send(`/drafts/${draft}`)).content).toBe(content)
+    expect((await send(`/drafts/${draft}/analysis`)).lines[0].profile).toEqual(result.lines[0].profile)
+    const before = await database.query('select * from songcraft.line_analyses where draft_id = $1', [draft])
+    await send('/analysis/analyze', 'POST', { draft_id: draft, line_numbers: [1] })
+    expect((await database.query('select * from songcraft.line_analyses where draft_id = $1', [draft])).rows).toEqual(before.rows)
+    await send(`/drafts/${draft}`, 'PUT', { content: content.replace('Hello sky', 'Changed words') })
+    result = await send(`/drafts/${draft}/analysis`)
+    expect(result.lines[0].profile).toBeNull()
+    const word = await send('/analysis/word/fire')
+    expect(word.syllable_counts).toEqual([1, 2])
+    expect((await request('/analysis/word/two%20words')).status).toBe(422)
+    expect((await request('/analysis/analyze', 'POST', { draft_id: draft, line_numbers: [-1] })).status).toBe(422)
+  })
+
+  test('compare widens to sections, analyzes the scaffold and retains unmatched lines', async () => {
+    const song = await newSong(), scaffold = song.drafts[0].id
+    const text = '[Verse]\nFootsteps echo down the street\nChasing something incomplete\n[Chorus]\nHello sky'
+    await send(`/drafts/${scaffold}`, 'PUT', { content: text })
+    const draft = await send(`/songs/${song.id}/drafts`, 'POST', { copy_from: scaffold })
+    const result = await send('/analysis/compare', 'POST', { draft_id: draft.id, content: text.replace('Chasing something incomplete', 'Chasing something far away'), line_numbers: [1] })
+    expect(result.lines.map((l: any) => !!l.profile)).toEqual([true, true, false])
+    expect(result.lines[0].comparison.components.rhyme).toBe(0)
+    expect(result.lines[1].comparison.explanations.some((e: any) => e.kind === 'rhyme' && e.severity === 'bad')).toBe(true)
+    expect((await send(`/drafts/${scaffold}/analysis`)).lines.map((l: any) => !!l.profile)).toEqual([true, true, false])
+    const forced = await send(`/drafts/${draft.id}/rhymes`, 'PUT', { align_key: 'verse#1/1', group: 'C', type: 'slant' })
+    expect(forced.lines[1].rhyme).toMatchObject({ group: 'C', type: 'slant', overridden: true })
+    expect(forced.lines[0].profile).not.toBeNull()
+    expect((await request('/analysis/compare', 'POST', { draft_id: scaffold, content: 'Must not save' })).status).toBe(409)
+    expect((await send(`/drafts/${scaffold}`)).content).toBe(text)
+  })
+
+  test('concurrent edits and scaffold switches reject analysis commits atomically', async () => {
+    const song = await newSong(), first = song.drafts[0].id
+    const draft = await send(`/songs/${song.id}/drafts`, 'POST', { copy_from: first })
+    const stale = { draft_id: draft.id, expected_content: draft.content, content: 'Must not save', analyzer_version: ANALYZER_VERSION, profiles: [], live_hashes: [], scaffold_id: first, scaffold_content: '[Verse 1]\n', scaffold_profiles: [], scaffold_live_hashes: [] }
+    await send(`/drafts/${draft.id}`, 'PUT', { content: 'An edit during analysis' })
+    await expect(database.query('select public.songcraft_api($1, $2::jsonb)', ['analysis.commit', JSON.stringify(stale)])).rejects.toThrow(/draft changed/)
+    expect((await send(`/drafts/${draft.id}`)).content).toBe('An edit during analysis')
+    stale.expected_content = 'An edit during analysis'
+    await send(`/drafts/${first}`, 'PUT', { content: 'A scaffold edit' })
+    await expect(database.query('select public.songcraft_api($1, $2::jsonb)', ['analysis.commit', JSON.stringify(stale)])).rejects.toThrow(/scaffold changed/)
+    const third = await send(`/songs/${song.id}/drafts`, 'POST', {})
+    await send(`/drafts/${third.id}/scaffold`, 'POST')
+    await expect(database.query('select public.songcraft_api($1, $2::jsonb)', ['analysis.commit', JSON.stringify(stale)])).rejects.toThrow(/scaffold changed/)
+    expect((await database.query('select * from songcraft.line_analyses where draft_id = $1', [draft.id])).rows).toEqual([])
+  })
+
+  test('empty selections and limits never fabricate analysis or save rejected content', async () => {
+    const song = await newSong(), draft = song.drafts[0].id
+    const result = await send('/analysis/analyze', 'POST', { draft_id: draft, content: '[Verse]\nHello sky', line_numbers: [] })
+    expect(result.lines[0].profile).toBeNull()
+    const tooLong = await request('/analysis/analyze', 'POST', { draft_id: draft, content: 'word '.repeat(151) })
+    expect(tooLong.status).toBe(422)
+    expect((await send(`/drafts/${draft}`)).content).toBe('[Verse]\nHello sky')
   })
 
   test('browser roles cannot execute the API or read private tables; the server role can', async () => {
@@ -173,5 +233,5 @@ test('permission errors explain the required key without disclosing it', async (
 })
 
 test('section-only and punctuation-only lines do not create scores', () => {
-  expect(unscoredAnalysis({ draft: { content: '[Chorus]\n...\nHello', is_scaffold: false, overrides: [] }, scaffold: null }).lines[0].position.line_number).toBe(2)
+  expect(buildAnalysis({ draft: { id: 1, profiles: [], content: '[Chorus]\n...\nHello', is_scaffold: false, overrides: [] }, scaffold: null }).lines[0].position.line_number).toBe(2)
 })

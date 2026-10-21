@@ -26,6 +26,8 @@
     "lucide-react": "^1.59.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "wink-eng-lite-web-model": "1.8.1",
+    "wink-nlp": "2.4.0",
     "zod": "4.6.7",
     "zustand": "^5.0.15"
   },

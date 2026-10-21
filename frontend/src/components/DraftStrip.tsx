@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
 import { ChevronLeft, ChevronRight, Plus, Anchor } from 'lucide-react'
 import { api } from '../api/client'
 import { keys, useRevisions } from '../api/hooks'
@@ -12,6 +13,22 @@ export function DraftStrip({ song }: { song: SongDetail }) {
   const drafts = song.drafts
   const index = drafts.findIndex((d) => d.id === draftId)
   const { data: revisions = [] } = useRevisions(draftId)
+  const tabsRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    // Reveal a draft selected with the arrows, including when its tab was off screen.
+    const tabs = tabsRef.current
+    if (!tabs) return
+    const reveal = () => {
+      const active = tabs.querySelector<HTMLElement>('[aria-selected="true"]')
+      if (!active) return
+      tabs.scrollLeft = active.offsetLeft - (tabs.clientWidth - active.offsetWidth) / 2
+    }
+    reveal()
+    const observer = new ResizeObserver(reveal)
+    observer.observe(tabs)
+    return () => observer.disconnect()
+  }, [draftId])
 
   const go = (delta: number) => {
     const next = drafts[index + delta]
@@ -40,7 +57,7 @@ export function DraftStrip({ song }: { song: SongDetail }) {
         <ChevronLeft size={18} />
       </button>
       <div className="draft-center">
-        <div className="draft-tabs" role="tablist">
+        <div className="draft-tabs" role="tablist" aria-label="Drafts" ref={tabsRef}>
           {drafts.map((d) => (
             <button
               key={d.id}
@@ -52,7 +69,7 @@ export function DraftStrip({ song }: { song: SongDetail }) {
             >
               <span className="draft-name">
                 {d.is_scaffold && <Anchor size={11} className="scaffold-icon" />}
-                {d.name}
+                <span className="draft-name-text">{d.name}</span>
               </span>
               <span className="draft-dot" />
             </button>

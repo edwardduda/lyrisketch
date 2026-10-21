@@ -258,7 +258,7 @@ export function ToolsPanel({ draft, open, setOpen }: Props) {
   const anyAnalyzed = !!analysis?.lines.some((l) => l.profile)
 
   return (
-    <aside className="tools">
+    <aside className="tools" id="song-tools" aria-label="Song tools">
       <div className="tools-head">
         <Sparkles size={22} strokeWidth={1.5} />
         <span>Tools</span>
