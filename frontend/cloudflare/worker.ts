@@ -52,10 +52,14 @@ export async function rpc(env: WorkerEnv, action: string, data: Record<string, u
   if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) throw new ApiError(503, 'Supabase is not connected. Add SUPABASE_SECRET_KEY in Cloudflare settings.')
   const url = new URL(env.SUPABASE_URL)
   if (url.protocol !== 'https:' || !url.hostname.endsWith('.supabase.co')) throw new ApiError(503, 'Invalid Supabase project URL.')
+  const headers: Record<string, string> = { apikey: env.SUPABASE_SECRET_KEY, 'Content-Type': 'application/json' }
+  // Legacy service_role JWTs need an explicit bearer token. New opaque secrets
+  // are translated by Supabase's gateway using only the apikey header.
+  if (!env.SUPABASE_SECRET_KEY.startsWith('sb_secret_')) headers.Authorization = `Bearer ${env.SUPABASE_SECRET_KEY}`
   let response: Response
   try {
     response = await fetcher(new URL('/rest/v1/rpc/songcraft_api', url), {
-      method: 'POST', headers: { apikey: env.SUPABASE_SECRET_KEY, 'Content-Type': 'application/json' },
+      method: 'POST', headers,
       body: JSON.stringify({ action, data }), signal: AbortSignal.timeout(20_000), redirect: 'manual',
     })
   } catch (error) {
@@ -69,6 +73,9 @@ export async function rpc(env: WorkerEnv, action: string, data: Record<string, u
     if (result?.code === 'P0001') throw new ApiError(409, result.message ?? 'This change is not allowed.')
     if (result?.code?.startsWith('22') || result?.code?.startsWith('23')) throw new ApiError(422, 'Invalid data for this record.')
     console.warn(JSON.stringify({ event: 'supabase_error', action, status: response.status, code: result?.code }))
+    if (response.status === 401 || response.status === 403) {
+      throw new ApiError(503, 'Supabase denied server access. Set SUPABASE_SECRET_KEY to a secret key (sb_secret_...) or legacy service_role key, not a publishable or anon key.')
+    }
     throw new ApiError(503, 'Database setup is incomplete. Check the Supabase secret key and run the setup SQL.')
   }
   return utcDates(result)

@@ -10,6 +10,7 @@ const calls: { action: string; data: Record<string, unknown> }[] = []
 const fetcher: typeof fetch = async (input, init) => {
   expect(String(input)).toBe(env.SUPABASE_URL + '/rest/v1/rpc/songcraft_api')
   expect((init?.headers as Record<string, string>).apikey).toBe(env.SUPABASE_SECRET_KEY)
+  expect((init?.headers as Record<string, string>).Authorization).toBeUndefined()
   expect(init?.redirect).toBe('manual')
   const payload = JSON.parse(String(init?.body)) as { action: string; data: Record<string, unknown> }
   calls.push(payload)
@@ -150,6 +151,25 @@ test('default outgoing fetch preserves the Workers global receiver', async () =>
   } finally {
     vi.unstubAllGlobals()
   }
+})
+
+test('legacy service_role keys authenticate with a bearer token', async () => {
+  const legacyKey = 'eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.test-signature'
+  const result = await handleApi(new Request('https://example.test/api/ready'), { ...env, SUPABASE_SECRET_KEY: legacyKey }, async (_input, init) => {
+    const headers = init?.headers as Record<string, string>
+    expect(headers.apikey).toBe(legacyKey)
+    expect(headers.Authorization).toBe(`Bearer ${legacyKey}`)
+    return Response.json({ ok: true })
+  })
+  expect(result.status).toBe(200)
+})
+
+test('permission errors explain the required key without disclosing it', async () => {
+  const result = await handleApi(new Request('https://example.test/api/ready'), env, async () => Response.json({ code: '42501' }, { status: 401 }))
+  expect(result.status).toBe(503)
+  const text = await result.text()
+  expect(text).toContain('Supabase denied server access')
+  expect(text).not.toContain(env.SUPABASE_SECRET_KEY!)
 })
 
 test('section-only and punctuation-only lines do not create scores', () => {
