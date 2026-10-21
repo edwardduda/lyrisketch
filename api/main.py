@@ -21,16 +21,25 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="LyriSketch API", version="0.1.0", lifespan=lifespan)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+def create_app(*, initialize_database: bool = True) -> FastAPI:
+    app = FastAPI(
+        title="LyriSketch API",
+        version="0.1.0",
+        lifespan=lifespan if initialize_database else None,
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
-for router in (projects.router, songs.router, drafts.router, analysis.router):
-    app.include_router(router, prefix="/api")
+    for router in (projects.router, songs.router, drafts.router, analysis.router):
+        app.include_router(router, prefix="/api")
+    return app
+
+
+app = create_app()
 
 
 @app.get("/api/health")

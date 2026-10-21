@@ -8,3 +8,12 @@ __pycache__/
 node_modules/
 frontend/dist/
 .DS_Store
+.venv-workers/
+.wrangler/
+python_modules/
+.cloudflare-build/
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+!.env.example
