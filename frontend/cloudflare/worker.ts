@@ -18,6 +18,8 @@ class ApiError extends Error {
 }
 
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } })
+// Workers' native fetch requires its global receiver, including through injection.
+const networkFetch: typeof fetch = (input, init) => globalThis.fetch(input, init)
 
 async function body(request: Request) {
   const reader = request.body?.getReader()
@@ -46,7 +48,7 @@ function utcDates(value: unknown): unknown {
   return value
 }
 
-export async function rpc(env: WorkerEnv, action: string, data: Record<string, unknown>, fetcher: typeof fetch = fetch): Promise<unknown> {
+export async function rpc(env: WorkerEnv, action: string, data: Record<string, unknown>, fetcher: typeof fetch = networkFetch): Promise<unknown> {
   if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) throw new ApiError(503, 'Supabase is not connected. Add SUPABASE_SECRET_KEY in Cloudflare settings.')
   const url = new URL(env.SUPABASE_URL)
   if (url.protocol !== 'https:' || !url.hostname.endsWith('.supabase.co')) throw new ApiError(503, 'Invalid Supabase project URL.')
@@ -54,9 +56,13 @@ export async function rpc(env: WorkerEnv, action: string, data: Record<string, u
   try {
     response = await fetcher(new URL('/rest/v1/rpc/songcraft_api', url), {
       method: 'POST', headers: { apikey: env.SUPABASE_SECRET_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, data }), signal: AbortSignal.timeout(20_000), redirect: 'error',
+      body: JSON.stringify({ action, data }), signal: AbortSignal.timeout(20_000), redirect: 'manual',
     })
-  } catch { throw new ApiError(503, 'Cannot reach the database. Try again shortly.') }
+  } catch (error) {
+    // Never log exception messages: malformed credential headers could contain secrets.
+    console.warn(JSON.stringify({ event: 'supabase_fetch_error', action, type: error instanceof Error ? error.name : 'unknown' }))
+    throw new ApiError(503, 'Cannot reach the database. Try again shortly.')
+  }
   const result = await response.json().catch(() => null) as { code?: string; message?: string } | null
   if (!response.ok) {
     if (result?.code === 'P0002') throw new ApiError(404, result.message ?? 'Record not found.')
@@ -99,7 +105,7 @@ export function unscoredAnalysis(context: AnalysisContext): DraftAnalysis {
   return { lines, sections: [...sections.values()], is_scaffold: context.draft.is_scaffold, has_scaffold: context.scaffold != null }
 }
 
-export async function handleApi(request: Request, env: WorkerEnv, fetcher: typeof fetch = fetch): Promise<Response> {
+export async function handleApi(request: Request, env: WorkerEnv, fetcher: typeof fetch = networkFetch): Promise<Response> {
   const url = new URL(request.url)
   const path = url.pathname.replace(/\/$/, '')
   const method = request.method

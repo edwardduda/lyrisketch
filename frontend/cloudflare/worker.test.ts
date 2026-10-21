@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { handleApi, unscoredAnalysis } from './worker'
@@ -10,6 +10,7 @@ const calls: { action: string; data: Record<string, unknown> }[] = []
 const fetcher: typeof fetch = async (input, init) => {
   expect(String(input)).toBe(env.SUPABASE_URL + '/rest/v1/rpc/songcraft_api')
   expect((init?.headers as Record<string, string>).apikey).toBe(env.SUPABASE_SECRET_KEY)
+  expect(init?.redirect).toBe('manual')
   const payload = JSON.parse(String(init?.body)) as { action: string; data: Record<string, unknown> }
   calls.push(payload)
   try {
@@ -135,6 +136,20 @@ test('missing secret and invalid requests do not call Supabase', async () => {
   expect(missing.status).toBe(503)
   expect(await missing.text()).not.toContain(env.SUPABASE_SECRET_KEY!)
   expect((await request('/songs', 'POST', { project_id: 'not an id' })).status).toBe(422)
+})
+
+test('default outgoing fetch preserves the Workers global receiver', async () => {
+  vi.stubGlobal('fetch', function (this: unknown) {
+    expect(this).toBe(globalThis)
+    return Promise.resolve(Response.json({ ok: true }))
+  })
+  try {
+    const result = await handleApi(new Request('https://example.test/api/ready'), env)
+    expect(result.status).toBe(200)
+    expect(await result.json()).toEqual({ ok: true })
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
 
 test('section-only and punctuation-only lines do not create scores', () => {
