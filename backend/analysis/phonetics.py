@@ -12,9 +12,6 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 
-from syllabify.cmu_parser import cmu_transcribe
-from syllabify.core import factory, handle_possessive
-
 from .config import CONFIDENCE
 from .models import Source, SyllableProfile, WordProfile
 
@@ -38,6 +35,8 @@ def normalize(text: str) -> str:
 
 
 def _phones(word: str) -> list[str] | None:
+    from syllabify.cmu_parser import cmu_transcribe
+
     return cmu_transcribe(word) or None
 
 
@@ -115,6 +114,8 @@ def _orthographic_groups(word: str) -> list[tuple[int, int]]:
 
 @lru_cache(maxsize=50_000)
 def lookup(word: str) -> Entry:
+    from syllabify.core import handle_possessive
+
     phones = _phones(word)
     if phones:
         return Entry("cmudict", tuple(phones))
@@ -132,6 +133,8 @@ def _cluster(c) -> list[str]:
 
 
 def syllabify_phonemes(arpabet: str) -> list[SyllableProfile]:
+    from syllabify.core import factory
+
     out = []
     for syl in factory(arpabet):
         nucleus = _cluster(syl.nucleus)

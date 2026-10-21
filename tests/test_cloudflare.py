@@ -32,6 +32,7 @@ def test_health_is_available_without_database_and_reports_capabilities():
         }
         assert client.get("/api/projects").status_code == 503
         assert client.get("/api/ready").status_code == 503
+        assert client.get("/api/analysis/word/cloud").status_code == 503
         assert client.get("/openapi.json").status_code == 200
 
 
@@ -97,9 +98,13 @@ def test_exported_schema_qualifies_foreign_keys_and_enables_rls():
     assert sql.startswith("BEGIN;") and sql.rstrip().endswith("COMMIT;")
 
 
-def test_data_api_can_import_without_spacy():
+def test_data_api_can_import_without_analysis_dependencies():
     result = subprocess.run(
-        [sys.executable, "-c", "import sys; sys.modules['spacy'] = None; import api.cloudflare"],
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.modules['spacy'] = None; sys.modules['syllabify'] = None; import api.cloudflare",
+        ],
         capture_output=True,
         text=True,
         check=False,

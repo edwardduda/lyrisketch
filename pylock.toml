@@ -23,11 +23,6 @@ version = "1.5.1"
 wheels = [{ url = "https://files.pythonhosted.org/packages/c9/7f/09065fd9e27da0eda08b4d6897f1c13535066174cc023af248fc2a8d5e5a/asn1crypto-1.5.1-py2.py3-none-any.whl", upload-time = 2022-03-15T14:46:51Z, size = 105045, hashes = { sha256 = "db4e40728b728508912cbb3d44f19ce188f218e9eba635821bb4b68564f8fd67" } }]
 
 [[packages]]
-name = "cmudict"
-version = "1.1.3"
-wheels = [{ url = "https://files.pythonhosted.org/packages/fe/1c/580ae2d5b3eef081305b4b8bd89f7e7945c4d6351c10069ecd2590da1310/cmudict-1.1.3-py3-none-any.whl", upload-time = 2026-01-03T16:17:56Z, size = 939711, hashes = { sha256 = "e4d421341bf9fa774bcded8e7d6c5d73a1bf8f88edbe129207713850abac4995" } }]
-
-[[packages]]
 name = "fastapi"
 version = "0.156.4"
 wheels = [{ url = "https://files.pythonhosted.org/packages/4a/58/eea5c844003eec82d2423c5393495808291e5c1ddfee266f169375c588a5/fastapi-0.156.4-py3-none-any.whl", upload-time = 2026-10-20T23:00:23Z, size = 147143, hashes = { sha256 = "a09d29fdd6635e94ae00199bae331a04350e0e46ba4334d50809007cd3119db5" } }]
@@ -36,16 +31,6 @@ wheels = [{ url = "https://files.pythonhosted.org/packages/4a/58/eea5c844003eec8
 name = "idna"
 version = "3.20"
 wheels = [{ url = "https://files.pythonhosted.org/packages/58/a2/bb081bab032533a855d44de1d56f8e8426114ff1ba5d1f07a438a0a654f8/idna-3.20-py3-none-any.whl", upload-time = 2026-09-17T14:11:03Z, size = 69583, hashes = { sha256 = "ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c" } }]
-
-[[packages]]
-name = "importlib-metadata"
-version = "9.0.1"
-wheels = [{ url = "https://files.pythonhosted.org/packages/b3/55/ecca97ae19075f1fac62def77731e7f535e6c1fb8f92ff08160c5e6dade8/importlib_metadata-9.0.1-py3-none-any.whl", upload-time = 2026-08-28T15:30:33Z, size = 27920, hashes = { sha256 = "bba5600596a7e21f3eef53281cf28d6a5195634d2f2b78ff9501a3272c6eaab0" } }]
-
-[[packages]]
-name = "importlib-resources"
-version = "7.1.0"
-wheels = [{ url = "https://files.pythonhosted.org/packages/8a/db/55a262f3606bebcae07cc14095338471ad7c0bbcaa37707e6f0ee49725b7/importlib_resources-7.1.0-py3-none-any.whl", upload-time = 2026-04-12T16:36:08Z, size = 37232, hashes = { sha256 = "1bd7b48b4088eddb2cd16382150bb515af0bd2c70128194392725f82ad2c96a1" } }]
 
 [[packages]]
 name = "opentelemetry-api"
@@ -99,11 +84,6 @@ version = "1.9.0"
 wheels = [{ url = "https://files.pythonhosted.org/packages/f3/93/181df62699d9b5aca1d87e5cfda131dac87e3cdaebf668662f7206ca3470/starlette-1.9.0-py3-none-any.whl", upload-time = 2026-10-18T15:50:31Z, size = 80335, hashes = { sha256 = "fd3f159936e882d06c1108f84688f7cda2cf85fc6a592a50edbd175e882c2ddc" } }]
 
 [[packages]]
-name = "syllabify"
-version = "0.5.1"
-wheels = [{ url = "https://files.pythonhosted.org/packages/4f/d7/c8bf50261e805612b622b90e969002301b382a2b275738fb6049d7685b19/syllabify-0.5.1-py3-none-any.whl", upload-time = 2026-06-16T05:52:11Z, size = 14306, hashes = { sha256 = "ab51777465c9ac649e864bd5dd7f74dadaf2a82063ca5ed2e400f73bb53d7676" } }]
-
-[[packages]]
 name = "typing-extensions"
 version = "4.16.0"
 wheels = [{ url = "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl", upload-time = 2026-07-02T08:40:04Z, size = 45571, hashes = { sha256 = "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8" } }]
@@ -117,8 +97,3 @@ wheels = [{ url = "https://files.pythonhosted.org/packages/67/81/4add07e5172b7ac
 name = "workers-runtime-sdk"
 version = "1.9.5"
 wheels = [{ url = "https://files.pythonhosted.org/packages/ad/33/1154f8d518becf3ca3dea57627dea7a84888937cf7b313e6dc4e6f7c7fdf/workers_runtime_sdk-1.9.5-py3-none-any.whl", upload-time = 2026-10-20T07:54:21Z, size = 41297, hashes = { sha256 = "f2b912660a3ab60d2a24920106422f9eaf4cd7a794e42b022237ad2444287fef" } }]
-
-[[packages]]
-name = "zipp"
-version = "4.1.1"
-wheels = [{ url = "https://files.pythonhosted.org/packages/b5/98/df615823cd9419131ce19fba00de53a663794369e198aade064a244b385d/zipp-4.1.1-py3-none-any.whl", upload-time = 2026-10-03T17:03:02Z, size = 10582, hashes = { sha256 = "8979f52d874162f485ff2981e3891f3a3317b7a3dd43ff1e1775b9304f307a9c" } }]

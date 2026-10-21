@@ -1350,7 +1350,6 @@ dependencies = [
     { name = "pg8000" },
     { name = "pydantic" },
     { name = "sqlalchemy" },
-    { name = "syllabify" },
 ]
 
 [package.dev-dependencies]
@@ -1363,6 +1362,7 @@ dev = [
 local = [
     { name = "en-core-web-sm" },
     { name = "spacy" },
+    { name = "syllabify" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -1372,7 +1372,6 @@ requires-dist = [
     { name = "pg8000", specifier = "==1.31.5" },
     { name = "pydantic", specifier = ">=2.14.1" },
     { name = "sqlalchemy", specifier = ">=2.1.5" },
-    { name = "syllabify", specifier = ">=0.5.1" },
 ]
 
 [package.metadata.requires-dev]
@@ -1385,6 +1384,7 @@ dev = [
 local = [
     { name = "en-core-web-sm", url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" },
     { name = "spacy", specifier = ">=3.8.16" },
+    { name = "syllabify", specifier = ">=0.5.1" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.54.0" },
 ]
 

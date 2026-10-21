@@ -8,7 +8,6 @@ dependencies = [
     "pg8000==1.31.5",
     "pydantic>=2.14.1",
     "sqlalchemy>=2.1.5",
-    "syllabify>=0.5.1",
 ]
 
 [tool.uv]
@@ -35,5 +34,6 @@ dev = [
 local = [
     "en-core-web-sm",
     "spacy>=3.8.16",
+    "syllabify>=0.5.1",
     "uvicorn[standard]>=0.54.0",
 ]

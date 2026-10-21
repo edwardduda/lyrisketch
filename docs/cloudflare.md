@@ -11,9 +11,11 @@ Hyperdrive and are never included in the frontend or this repository.
   existing API and SQLAlchemy code.
 - `/api/health` checks the Worker and reports whether a database binding exists.
 - `/api/ready` verifies a database connection and the application's schema.
-- New analysis and comparison return HTTP 503 with an explicit explanation.
+- New analysis, comparison and pronunciation lookup return HTTP 503 with an explicit explanation.
   The Cloudflare dependency resolver rejected `spacy>=3.8.16` because no usable
-  WebAssembly wheel exists. Scoring has not been replaced with a different model.
+  WebAssembly wheel exists. The pronunciation dictionary is also excluded from
+  Worker startup to stay within memory limits. Scoring has not been replaced
+  with a different model.
 - Normal local development still installs spaCy, its model and Uvicorn into the
   existing `.venv` with `uv sync`. Pywrangler packages the core runtime dependencies
   and creates its own ignored build directories.

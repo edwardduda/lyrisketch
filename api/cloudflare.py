@@ -63,10 +63,11 @@ def create_worker_app():
     @app.middleware("http")
     async def cloud_requests(request: Request, call_next):
         path = request.url.path
-        if request.method == "POST" and path in {
+        new_analysis = request.method == "POST" and path in {
             "/api/analysis/analyze",
             "/api/analysis/compare",
-        }:
+        }
+        if new_analysis or path.startswith("/api/analysis/word/"):
             return JSONResponse({"detail": ANALYSIS_UNAVAILABLE}, status_code=503)
         async with db_lock:
             return await call_next(request)
