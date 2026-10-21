@@ -13,7 +13,7 @@ import { api } from '../api/client'
 import { keys, useAnalysis, useSong } from '../api/hooks'
 import type { AnalyzedLine, Draft, LineComparison } from '../api/types'
 import { band, groupHue, RHYME_LABELS, stressedWord } from '../lib/format'
-import { lineScore, matchLines, scoreSource } from '../lib/lyrics'
+import { matchLines, scoreSource } from '../lib/lyrics'
 import { useAnalysisActions, type Mode, type Scope } from '../lib/useAnalysisActions'
 import { useSettings, type Lens } from '../settings'
 import { editorBridge, openRhymeEditor, useUI } from '../store'
@@ -152,24 +152,25 @@ function ComparisonView({ c }: { c: LineComparison }) {
   )
 }
 
-function Inspector({
+export function Inspector({
   line,
   status,
   anyAnalyzed,
+  lens,
 }: {
   line?: AnalyzedLine
   status: string
   anyAnalyzed: boolean
+  lens: Lens
 }) {
-  const lens = useSettings((s) => s.lens)
-  if (!line?.profile)
+  if (status === 'stale' || !line?.profile)
     return (
       <>
         <p className="tool-hint">
           {status === 'stale'
             ? 'This line changed since it was analyzed. Analyze it again to refresh.'
             : anyAnalyzed
-              ? 'Hover or click an underlined line to inspect its syllables, stress and rhyme.'
+              ? 'Hover or click an analyzed line to inspect its syllables, stress and rhyme.'
               : 'Nothing is analyzed yet. Analyze the song, then hover any line to inspect it.'}
         </p>
         {(status === 'stale' || !anyAnalyzed) && <AnalyzeSongButton />}
@@ -177,20 +178,28 @@ function Inspector({
     )
   const p = line.profile
   const [lo, hi] = p.syllable_range
+  const source = scoreSource(line, lens)
   return (
     <div className="inspector">
       <p className="inspect-text">{line.text}</p>
+      {source === null && (
+        <p className="tool-hint" role="status">
+          Not compared to scaffold. Use Compare to scaffold to check matching lines.
+        </p>
+      )}
       <div className="stat-grid">
         <div>
           <span className="stat-value">{p.syllable_count}</span>
           <span className="stat-label">syllables{lo !== hi ? ` (${lo}–${hi})` : ''}</span>
         </div>
-        <div>
-          <span className="stat-value cap">{p.meter.name}</span>
-          <span className="stat-label">
-            {p.meter.feet} feet · {Math.round(p.meter.fit * 100)}% fit
-          </span>
-        </div>
+        {source !== null && (
+          <div>
+            <span className="stat-value cap">{p.meter.name}</span>
+            <span className="stat-label">
+              {p.meter.feet} feet · {Math.round(p.meter.fit * 100)}% fit
+            </span>
+          </div>
+        )}
         {line.rhyme?.group && (
           <div>
             <span className="stat-value rhyme-stat">
@@ -228,11 +237,11 @@ function Inspector({
           ))}
         </tbody>
       </table>
-      {line.comparison && scoreSource(line, lens) === 'scaffold' ? (
+      {line.comparison && source === 'scaffold' ? (
         <ComparisonView c={line.comparison} />
-      ) : (
-        <Meter value={lineScore(line, 'meter')} label="Meter fit" />
-      )}
+      ) : source === 'meter' ? (
+        <Meter value={p.meter.fit} label="Meter fit" />
+      ) : null}
     </div>
   )
 }
@@ -317,7 +326,7 @@ export function ToolsPanel({ draft, open, setOpen }: Props) {
       </Tool>
 
       <Tool id="inspector" icon={<SlidersHorizontal size={18} />} title="Line inspector" open={open === 'inspector'} onToggle={() => toggle('inspector')}>
-        <Inspector line={match?.line} status={match?.status ?? 'none'} anyAnalyzed={anyAnalyzed} />
+        <Inspector line={match?.line} status={match?.status ?? 'none'} anyAnalyzed={anyAnalyzed} lens={lens} />
       </Tool>
 
       <Tool id="settings" icon={<Settings2 size={18} />} title="Display" open={open === 'settings'} onToggle={() => toggle('settings')}>
@@ -343,7 +352,7 @@ export function ToolsPanel({ draft, open, setOpen }: Props) {
         </label>
         <div className="legend">
           <span>
-            <i className="swatch rest" /> Darker underline = stronger fit
+            <i className="swatch rest" /> Stronger underline contrast = weaker fit
           </span>
           <span>
             <i className="swatch good" /> Fits

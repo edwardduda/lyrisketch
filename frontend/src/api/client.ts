@@ -17,7 +17,7 @@ export class ApiError extends Error {
 }
 
 export const OFFLINE_MESSAGE =
-  "Can't reach the Songcraft API. Start it with: uv run uvicorn api.main:app --port 8000"
+  "Can't reach the LyriSketch API. Start it with: uv run uvicorn api.main:app --port 8000"
 
 /** Fired whenever a request finds the API unreachable, so the app can show it at once. */
 export const OFFLINE_EVENT = 'songcraft:api-offline'

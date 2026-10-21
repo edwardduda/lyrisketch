@@ -1,7 +1,9 @@
-import { Check, X } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { Check, ImagePlus, Pencil, Trash2, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { gray } from '../lib/format'
-import { THEMES, UNDERLINE, useSettings, type Lens } from '../settings'
+import { themeSwatch } from '../lib/palette'
+import { CUSTOM_NAME_MAX, THEMES, UNDERLINE, useSettings, type CustomTheme, type Lens } from '../settings'
+import { ThemeCreator } from './ThemeCreator'
 
 const LENSES: [Lens, string][] = [
   ['auto', 'Best available'],
@@ -36,15 +38,111 @@ function PreviewLine({ colored }: { colored: boolean }) {
   )
 }
 
+function ThemePreview({ swatch, split }: { swatch: [string, string, string]; split?: boolean }) {
+  return (
+    <span className="theme-preview" style={{ background: swatch[0] }}>
+      <span className="theme-preview-side" style={{ background: swatch[1] }} />
+      <span className="theme-preview-lines">
+        <i style={{ background: swatch[2] }} />
+        <i style={{ background: swatch[2] }} />
+        <i style={{ background: swatch[2] }} />
+      </span>
+      {split && <span className="theme-preview-split" style={{ background: swatch[1] }} />}
+    </span>
+  )
+}
+
+function CustomThemeCard({ theme, selected }: { theme: CustomTheme; selected: boolean }) {
+  const { set, renameCustomTheme, deleteCustomTheme } = useSettings()
+  const [renaming, setRenaming] = useState(false)
+
+  return (
+    <div className="theme-slot">
+      <button
+        role="radio"
+        aria-checked={selected}
+        className={`theme-card${selected ? ' on' : ''}`}
+        onClick={() => set({ theme: theme.id })}
+        onDoubleClick={() => setRenaming(true)}
+        title="Double-click to rename"
+      >
+        <ThemePreview swatch={themeSwatch(theme.tokens)} />
+        <span className="theme-name">
+          <span className="theme-name-text">{theme.name}</span>
+          {selected && <Check size={14} />}
+        </span>
+      </button>
+      {renaming ? (
+        <input
+          className="text-field theme-rename"
+          autoFocus
+          aria-label={`Rename theme ${theme.name}`}
+          defaultValue={theme.name}
+          maxLength={CUSTOM_NAME_MAX}
+          onFocus={(e) => e.currentTarget.select()}
+          onBlur={(e) => {
+            setRenaming(false)
+            renameCustomTheme(theme.id, e.currentTarget.value)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur()
+            if (e.key === 'Escape') {
+              // Cancel the rename without closing the dialog.
+              e.stopPropagation()
+              e.currentTarget.value = theme.name
+              e.currentTarget.blur()
+            }
+          }}
+        />
+      ) : (
+        <span className="theme-actions">
+          <button
+            className="row-icon"
+            onClick={() => setRenaming(true)}
+            aria-label={`Rename theme ${theme.name}`}
+            title="Rename theme"
+          >
+            <Pencil size={13} />
+          </button>
+          <button
+            className="row-icon danger"
+            onClick={() => {
+              if (window.confirm(`Delete the theme "${theme.name}"?`)) deleteCustomTheme(theme.id)
+            }}
+            aria-label={`Delete theme ${theme.name}`}
+            title="Delete theme"
+          >
+            <Trash2 size={13} />
+          </button>
+        </span>
+      )}
+    </div>
+  )
+}
+
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
-  const { theme, underlineWidth, lens, showRhymes, set } = useSettings()
+  const { theme, underlineWidth, lens, showRhymes, customThemes, set } = useSettings()
   const dialogRef = useRef<HTMLDivElement>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [imageFile, setImageFile] = useState<File | null>(null)
+  const [dragging, setDragging] = useState(false)
+  // Escape backs out of the theme creator before it closes the dialog.
+  const creatingRef = useRef(false)
+  useEffect(() => {
+    creatingRef.current = imageFile != null
+  }, [imageFile])
+
+  const pickFile = (file: File | undefined) => {
+    if (file && file.type.startsWith('image/')) setImageFile(file)
+  }
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null
     dialogRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus()
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key !== 'Escape') return
+      if (creatingRef.current) setImageFile(null)
+      else onClose()
     }
     document.addEventListener('keydown', onKey)
     return () => {
@@ -80,15 +178,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                 className={`theme-card${theme === t.id ? ' on' : ''}`}
                 onClick={() => set({ theme: t.id })}
               >
-                <span className="theme-preview" style={{ background: t.swatch[0] }}>
-                  <span className="theme-preview-side" style={{ background: t.swatch[1] }} />
-                  <span className="theme-preview-lines">
-                    <i style={{ background: t.swatch[2] }} />
-                    <i style={{ background: t.swatch[2] }} />
-                    <i style={{ background: t.swatch[2] }} />
-                  </span>
-                  {t.id === 'system' && <span className="theme-preview-split" style={{ background: t.swatch[1] }} />}
-                </span>
+                <ThemePreview swatch={t.swatch} split={t.id === 'system'} />
                 <span className="theme-name">
                   {t.label}
                   {theme === t.id && <Check size={14} />}
@@ -96,6 +186,49 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
               </button>
             ))}
           </div>
+
+          <h4 className="dialog-subhead">From your images</h4>
+          <div className="theme-grid" role="radiogroup" aria-label="Custom themes">
+            {customThemes.map((t) => (
+              <CustomThemeCard key={t.id} theme={t} selected={theme === t.id} />
+            ))}
+            <button
+              className={`theme-card theme-add${dragging ? ' dragging' : ''}`}
+              onClick={() => fileRef.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault()
+                setDragging(true)
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault()
+                setDragging(false)
+                pickFile(e.dataTransfer.files[0])
+              }}
+              title="Choose or drop an image to build a theme from its colors"
+            >
+              <span className="theme-add-icon">
+                <ImagePlus size={20} />
+              </span>
+              <span className="theme-name">From image…</span>
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(e) => {
+                pickFile(e.target.files?.[0])
+                e.target.value = ''
+              }}
+            />
+          </div>
+          {imageFile && <ThemeCreator key={`${imageFile.name}-${imageFile.lastModified}`} file={imageFile} onClose={() => setImageFile(null)} />}
+          {!imageFile && customThemes.length === 0 && (
+            <p className="tool-hint small">
+              Choose a photo or artwork and LyriSketch pulls its colors into a theme, like a palette from an image.
+            </p>
+          )}
         </section>
 
         <section className="dialog-section">
@@ -126,6 +259,9 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             </div>
           </div>
 
+          <p className="tool-hint">
+            Weaker matches have stronger underline contrast; good matches fade into the background.
+          </p>
           <div className="field">
             <span className="field-label">Underline shows</span>
             <div className="segmented">

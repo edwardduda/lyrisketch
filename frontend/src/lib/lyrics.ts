@@ -51,22 +51,25 @@ export function matchLines(texts: string[], analysis: DraftAnalysis | null | und
 export interface Segment {
   from: number
   to: number
-  score: number
-  band: Band
+  score: number | null
+  band: Band | null
   word: number
   uncertain: boolean
 }
 
 export type ScoreSource = 'scaffold' | 'meter'
 
-export function scoreSource(line: AnalyzedLine, lens: Lens): ScoreSource {
+export function scoreSource(line: AnalyzedLine, lens: Lens): ScoreSource | null {
+  if (lens === 'scaffold' && !line.comparison) return null
   if (lens === 'meter' || !line.comparison) return 'meter'
   return 'scaffold'
 }
 
-export function wordScores(line: AnalyzedLine, lens: Lens): number[] {
+export function wordScores(line: AnalyzedLine, lens: Lens): number[] | null {
   const profile = line.profile!
-  if (scoreSource(line, lens) === 'scaffold') return line.comparison!.word_scores
+  const source = scoreSource(line, lens)
+  if (source === null) return null
+  if (source === 'scaffold') return line.comparison!.word_scores
   let k = 0
   return profile.words.map((w) => {
     const scores = w.syllables.map(() => profile.meter_scores[k++] ?? 1)
@@ -74,8 +77,10 @@ export function wordScores(line: AnalyzedLine, lens: Lens): number[] {
   })
 }
 
-export function lineScore(line: AnalyzedLine, lens: Lens): number {
-  if (scoreSource(line, lens) === 'scaffold') return line.comparison!.line_score
+export function lineScore(line: AnalyzedLine, lens: Lens): number | null {
+  const source = scoreSource(line, lens)
+  if (source === null) return null
+  if (source === 'scaffold') return line.comparison!.line_score
   return line.profile!.meter.fit
 }
 
@@ -87,8 +92,8 @@ export function segments(text: string, line: AnalyzedLine, lens: Lens): Segment[
   return words.map((w, k) => ({
     from: w.start,
     to: k < words.length - 1 ? words[k + 1].start : Math.max(end, w.end),
-    score: scores[k] ?? 1,
-    band: band(scores[k] ?? 1),
+    score: scores === null ? null : scores[k] ?? 1,
+    band: scores === null ? null : band(scores[k] ?? 1),
     word: k,
     uncertain: w.source === 'heuristic',
   }))

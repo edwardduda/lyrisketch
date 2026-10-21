@@ -82,7 +82,7 @@ function OfflineBanner() {
     <div className="offline-banner" role="alert">
       <ServerOff size={18} />
       <div>
-        <strong>Can't reach the Songcraft API.</strong> Saving and analysis are paused. Start it
+        <strong>Can't reach the LyriSketch API.</strong> Saving and analysis are paused. Start it
         from the project folder, and this page reconnects on its own:
         <code>uv run uvicorn api.main:app --port 8000</code>
       </div>

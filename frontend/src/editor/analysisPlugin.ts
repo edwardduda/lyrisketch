@@ -43,13 +43,14 @@ function build(doc: PMNode, meta: AnalysisMeta): DecorationSet {
     else if (match.status === 'fresh' && match.line?.profile) {
       const line = match.line
       const ls = lineScore(line, meta.lens)
-      classes.push('analyzed', `line-${band(ls)}`)
+      classes.push('analyzed', ls === null ? 'not-compared' : `line-${band(ls)}`)
+      if (ls === null) attrs.title = 'Not compared to scaffold'
       const segs = segments(text, line, meta.lens).filter((seg) => seg.to > seg.from)
       const rhyme = meta.showRhymes && line.rhyme?.group ? line.rhyme : null
       segs.forEach((seg, k) => {
         const attrs: Record<string, string> = {
-          class: `seg band-${seg.band}${seg.uncertain ? ' uncertain' : ''}`,
-          style: `--seg-rest: ${gray(seg.score)}`,
+          class: `seg ${seg.band === null ? 'unscored' : `band-${seg.band}`}${seg.uncertain ? ' uncertain' : ''}`,
+          style: seg.score === null ? '' : `--seg-rest: ${gray(seg.score)}`,
           'data-word': String(seg.word),
         }
         if (rhyme && k === segs.length - 1) {

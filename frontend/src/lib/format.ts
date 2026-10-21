@@ -8,10 +8,10 @@ export function band(score: number): Band {
   return score >= GOOD ? 'good' : score >= FAIR ? 'fair' : 'poor'
 }
 
-/** Resting underline tone: darker = stronger structural fit. */
+/** Resting underline tone: higher contrast = weaker fit, across light and dark themes. */
 export function gray(score: number): string {
   const s = Math.max(0, Math.min(1, score))
-  return `color-mix(in oklab, var(--seg-strong) ${Math.round(s * 100)}%, var(--seg-weak))`
+  return `color-mix(in oklab, var(--seg-strong) ${Math.round((1 - s) * 100)}%, var(--seg-weak))`
 }
 
 export function relativeTime(iso: string | null, now = Date.now()): string {

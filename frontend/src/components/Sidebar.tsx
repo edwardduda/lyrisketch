@@ -62,7 +62,7 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
   return (
     <aside className="sidebar">
       <div className="sidebar-head">
-        <div className="wordmark">Songcraft</div>
+        <div className="wordmark">LyriSketch</div>
         <button
           className="icon-btn ghost-dark"
           onClick={() => set({ sidebarOpen: false })}

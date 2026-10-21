@@ -13,8 +13,13 @@ def now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
+# The frontend caches records by id, so a deleted id must never be handed out again.
+NO_ID_REUSE = {"sqlite_autoincrement": True}
+
+
 class Project(Base):
     __tablename__ = "projects"
+    __table_args__ = NO_ID_REUSE
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
@@ -29,6 +34,7 @@ class Project(Base):
 
 class Song(Base):
     __tablename__ = "songs"
+    __table_args__ = NO_ID_REUSE
 
     id: Mapped[int] = mapped_column(primary_key=True)
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
@@ -44,6 +50,7 @@ class Song(Base):
 
 class Draft(Base):
     __tablename__ = "drafts"
+    __table_args__ = NO_ID_REUSE
 
     id: Mapped[int] = mapped_column(primary_key=True)
     song_id: Mapped[int] = mapped_column(ForeignKey("songs.id", ondelete="CASCADE"))
@@ -62,6 +69,7 @@ class Draft(Base):
 
 class Revision(Base):
     __tablename__ = "revisions"
+    __table_args__ = NO_ID_REUSE
 
     id: Mapped[int] = mapped_column(primary_key=True)
     draft_id: Mapped[int] = mapped_column(ForeignKey("drafts.id", ondelete="CASCADE"))
@@ -75,7 +83,7 @@ class LineAnalysis(Base):
     """Persisted line profile, content-addressed by line text so it survives line moves."""
 
     __tablename__ = "line_analyses"
-    __table_args__ = (UniqueConstraint("draft_id", "text_hash"),)
+    __table_args__ = (UniqueConstraint("draft_id", "text_hash"), NO_ID_REUSE)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     draft_id: Mapped[int] = mapped_column(ForeignKey("drafts.id", ondelete="CASCADE"))
@@ -89,7 +97,7 @@ class RhymeOverride(Base):
     """User-edited rhyme group/type for a line, keyed by its structural align key."""
 
     __tablename__ = "rhyme_overrides"
-    __table_args__ = (UniqueConstraint("draft_id", "align_key"),)
+    __table_args__ = (UniqueConstraint("draft_id", "align_key"), NO_ID_REUSE)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     draft_id: Mapped[int] = mapped_column(ForeignKey("drafts.id", ondelete="CASCADE"))

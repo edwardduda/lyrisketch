@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { AnalyzedLine, DraftAnalysis, WordProfile } from '../api/types'
-import { band } from './format'
-import { matchLines, sectionLines, segments } from './lyrics'
+import { Inspector } from '../components/ToolsPanel'
+import { band, gray } from './format'
+import { lineScore, matchLines, scoreSource, sectionLines, segments, wordScores } from './lyrics'
 
 const word = (text: string, start: number, syllables = 1): WordProfile => ({
   text,
@@ -87,5 +91,74 @@ describe('sectionLines', () => {
     const text = '[A]\none\ntwo\n\n[B]\nthree'
     expect(sectionLines(text, [2])).toEqual([1, 2])
     expect(sectionLines(text, [5])).toEqual([5])
+  })
+})
+
+describe('analysis feedback', () => {
+  const a = line(1, 'night sky', [word('night', 0), word('sky', 6)], [1, 0.5])
+  const compared: AnalyzedLine = {
+    ...a,
+    comparison: {
+      reference_text: 'bright moon',
+      line_score: 0.7,
+      components: { stress: 0.7 },
+      word_scores: [0.4, 1],
+      syllable_scores: [0.4, 1],
+      explanations: [],
+    },
+  }
+
+  it('does not substitute meter scores for a missing scaffold comparison', () => {
+    expect(scoreSource(a, 'scaffold')).toBeNull()
+    expect(lineScore(a, 'scaffold')).toBeNull()
+    expect(wordScores(a, 'scaffold')).toBeNull()
+    const segs = segments(a.text, a, 'scaffold')
+    expect(segs.map((s) => [s.from, s.to, s.score, s.band])).toEqual([
+      [0, 6, null, null],
+      [6, 9, null, null],
+    ])
+    expect(scoreSource(a, 'auto')).toBe('meter')
+    expect(wordScores(a, 'meter')).toEqual([1, 0.5])
+  })
+
+  it('uses comparisons in scaffold and automatic modes, while meter stays independent', () => {
+    for (const lens of ['scaffold', 'auto'] as const) {
+      expect(scoreSource(compared, lens)).toBe('scaffold')
+      expect(lineScore(compared, lens)).toBe(0.7)
+      expect(wordScores(compared, lens)).toEqual([0.4, 1])
+    }
+    expect(wordScores(compared, 'meter')).toEqual([1, 0.5])
+  })
+
+  it('shows a missing-comparison message rather than a substitute fit score', () => {
+    const html = renderToStaticMarkup(createElement(Inspector, {
+      line: a, status: 'fresh', anyAnalyzed: true, lens: 'scaffold',
+    }))
+    expect(html).toContain('Not compared to scaffold')
+    expect(html).not.toContain('Meter fit')
+    expect(html).not.toContain('meter-track')
+    expect(html).not.toContain('% fit')
+  })
+
+  it('hides the old profile and comparison after a lyric is edited', () => {
+    const match = matchLines(['[Verse]', 'night skies'], analysis([compared]))[1]
+    const client = new QueryClient()
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client },
+      createElement(Inspector, {
+        line: match.line, status: match.status, anyAnalyzed: true, lens: 'scaffold',
+      }),
+    ))
+    expect(html).toContain('This line changed since it was analyzed')
+    expect(html).toContain('Analyze whole song')
+    expect(html).not.toContain('night sky')
+    expect(html).not.toContain('bright moon')
+    expect(html).not.toContain('meter-track')
+    expect(html).not.toContain('word-table')
+    client.clear()
+  })
+
+  it('emphasizes weak fits and fades strong fits using theme contrast tokens', () => {
+    expect(gray(0)).toContain('var(--seg-strong) 100%')
+    expect(gray(1)).toContain('var(--seg-strong) 0%')
   })
 })

@@ -1,4 +1,4 @@
-# Songcraft
+# LyriSketch
 
 A distraction-free lyric workspace that checks whether new lyrics structurally fit an
 original scaffold: syllables, stress, meter, parts of speech and rhyme. It doesn't judge

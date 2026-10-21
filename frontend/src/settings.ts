@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware'
+import type { ThemeMode, ThemeTokens } from './lib/palette'
 
-export type ThemeId =
+export type BuiltinThemeId =
   | 'system'
   | 'light'
   | 'dark'
@@ -11,9 +12,24 @@ export type ThemeId =
   | 'midnight'
   | 'sepia'
 
+export type CustomThemeId = `custom-${string}`
+export type ThemeId = BuiltinThemeId | CustomThemeId
+
+/** A theme generated from a user's image. Only the tokens are kept, not the image. */
+export interface CustomTheme {
+  id: CustomThemeId
+  name: string
+  mode: ThemeMode
+  tokens: ThemeTokens
+}
+
+export const CUSTOM_NAME_MAX = 32
+
+export const isCustomTheme = (id: ThemeId): id is CustomThemeId => id.startsWith('custom-')
+
 export type Lens = 'auto' | 'meter' | 'scaffold'
 
-export const THEMES: { id: ThemeId; label: string; swatch: [string, string, string] }[] = [
+export const THEMES: { id: BuiltinThemeId; label: string; swatch: [string, string, string] }[] = [
   { id: 'system', label: 'System', swatch: ['#fbfaf7', '#1c2225', '#2e4a4c'] },
   { id: 'light', label: 'Light', swatch: ['#fbfaf7', '#1e2a2d', '#2e4a4c'] },
   { id: 'dark', label: 'Dark', swatch: ['#1c2225', '#0f1517', '#cfe0dc'] },
@@ -31,7 +47,12 @@ interface SettingsState {
   underlineWidth: number
   lens: Lens
   showRhymes: boolean
-  set: (patch: Partial<Omit<SettingsState, 'set'>>) => void
+  customThemes: CustomTheme[]
+  set: (patch: Partial<Pick<SettingsState, 'theme' | 'underlineWidth' | 'lens' | 'showRhymes'>>) => void
+  /** Saves a new custom theme and switches to it. */
+  addCustomTheme: (theme: Omit<CustomTheme, 'id'>) => void
+  renameCustomTheme: (id: CustomThemeId, name: string) => void
+  deleteCustomTheme: (id: CustomThemeId) => void
 }
 
 // localStorage can be unavailable (private mode, blocked site data); settings then simply
@@ -68,16 +89,32 @@ export const useSettings = create<SettingsState>()(
       underlineWidth: UNDERLINE.default,
       lens: 'auto',
       showRhymes: true,
+      customThemes: [],
       set: (patch) => set(patch),
+      addCustomTheme: (theme) => {
+        const id: CustomThemeId = `custom-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+        set((s) => ({ customThemes: [...s.customThemes, { ...theme, id }], theme: id }))
+      },
+      renameCustomTheme: (id, name) => {
+        const trimmed = name.trim().slice(0, CUSTOM_NAME_MAX)
+        if (!trimmed) return
+        set((s) => ({ customThemes: s.customThemes.map((t) => (t.id === id ? { ...t, name: trimmed } : t)) }))
+      },
+      deleteCustomTheme: (id) =>
+        set((s) => ({
+          customThemes: s.customThemes.filter((t) => t.id !== id),
+          theme: s.theme === id ? 'system' : s.theme,
+        })),
     }),
     {
       name: 'songcraft-settings',
       storage: createJSONStorage(() => safeStorage),
-      partialize: ({ theme, underlineWidth, lens, showRhymes }) => ({
+      partialize: ({ theme, underlineWidth, lens, showRhymes, customThemes }) => ({
         theme,
         underlineWidth,
         lens,
         showRhymes,
+        customThemes,
       }),
     },
   ),
@@ -85,17 +122,33 @@ export const useSettings = create<SettingsState>()(
 
 const darkQuery = () => window.matchMedia('(prefers-color-scheme: dark)')
 
-export function resolveTheme(theme: ThemeId): Exclude<ThemeId, 'system'> {
+export function resolveTheme(theme: BuiltinThemeId): Exclude<BuiltinThemeId, 'system'> {
   if (theme !== 'system') return theme
   return darkQuery().matches ? 'dark' : 'light'
 }
 
-/** Keeps <html data-theme> and the underline width in sync with settings. */
+/**
+ * Keeps <html data-theme> and the underline width in sync with settings. Custom themes set
+ * data-theme="custom" and write their tokens as inline custom properties on <html>.
+ */
 export function applySettings(): () => void {
+  let inlineTokens: string[] = []
   const apply = () => {
-    const { theme, underlineWidth } = useSettings.getState()
+    const { theme, underlineWidth, customThemes } = useSettings.getState()
     const root = document.documentElement
-    root.dataset.theme = resolveTheme(theme)
+    const custom = isCustomTheme(theme) ? customThemes.find((t) => t.id === theme) : undefined
+    for (const name of inlineTokens) root.style.removeProperty(name)
+    inlineTokens = []
+    if (custom) {
+      for (const [name, value] of Object.entries(custom.tokens)) {
+        root.style.setProperty(name, value)
+        inlineTokens.push(name)
+      }
+      root.dataset.theme = 'custom'
+    } else {
+      // A custom id whose theme was removed falls back to following the system.
+      root.dataset.theme = resolveTheme(isCustomTheme(theme) ? 'system' : theme)
+    }
     root.style.setProperty('--seg-width', `${underlineWidth}px`)
   }
   apply()

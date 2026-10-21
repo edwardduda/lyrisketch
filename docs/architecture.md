@@ -1,6 +1,6 @@
-# Songcraft architecture
+# LyriSketch architecture
 
-Songcraft checks whether replacement lyrics *structurally* fit an original "scaffold"
+LyriSketch checks whether replacement lyrics *structurally* fit an original "scaffold"
 (dummy lyric). It looks at syllables, stress, meter, grammatical shape and rhyme. It never
 judges artistic quality.
 
@@ -41,7 +41,8 @@ Inference, scoring, storage and rendering are kept separate:
   and strong otherwise. They are also marked *flexible*, because singers can shift them. A line-final
   monosyllable is at least medium.
 - **Meter**: best fit of iambic/trochaic/anapestic/dactylic templates; below 0.6 → "free".
-  Per-syllable fit drives the underline when no scaffold comparison exists.
+  Per-syllable fit drives the underline in meter mode, and in automatic mode when no
+  scaffold comparison exists. Explicit scaffold mode leaves unmatched lines unscored.
 - **Rhyme** (`rhyme.py`): the tail runs from the last primary-stressed vowel. Pair types:
   identical, perfect, slant (same vowel + same-manner consonants, near vowels, or a trailing
   inflection), assonance, consonance, weak (matching unstressed final rime), none. Each pair
@@ -76,10 +77,13 @@ bottom slider scrubs and restores them.
 ## Visual feedback
 
 Each analyzed word gets an inline decoration that includes its trailing space, so the line's
-underline is continuous. At rest the underline is grayscale (`color-mix` by score: darker means
-better fit). Hovering anywhere on the line switches every segment of that line to green / yellow / red
+underline is continuous. At rest the underline uses theme-aware contrast (`color-mix` by score:
+weaker fits stand out and better fits fade). Hovering anywhere on the line switches every scored segment of that line to green / yellow / red
 (bands: ≥ 0.8, ≥ 0.55; mirrored in `config.py` and `frontend/src/lib/format.ts`). Rhyme chips
 sit after the line with a negative right margin, so centered text stays centered.
+In explicit scaffold mode, lines without a comparison retain rhyme chips but have no fit
+underline; the inspector says "Not compared to scaffold". Stale lines show a refresh
+message instead of their old profile and scores.
 
 ## Evaluation
 

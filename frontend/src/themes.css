@@ -1,6 +1,9 @@
 /*
  * Display themes. The settings store sets <html data-theme="…">; "system" resolves to
  * light or dark from prefers-color-scheme. Every color in the app comes from these tokens.
+ * Themes made from a user's image (lib/palette.ts) set data-theme="custom" and write the same
+ * tokens inline on <html>, so a token added here must also be generated there (palette.test.ts
+ * checks this).
  *
  * Rhyme chips / scheme letters are tinted per group: --hue comes from the group letter,
  * lightness and chroma from the theme (--chip-*).

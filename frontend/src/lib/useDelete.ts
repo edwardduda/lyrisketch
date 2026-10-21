@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { keys } from '../api/hooks'
-import type { Project, SongSummary } from '../api/types'
+import type { Draft, Project, SongDetail, SongSummary } from '../api/types'
 import { useUI } from '../store'
 
 /** Confirmed deletes for songs and projects that keep the open song/project valid. */
@@ -20,6 +20,18 @@ export function useDelete() {
         ? { songId: null, draftId: null, previewRevision: null, rhymeEdit: null }
         : {}),
     })
+    const draftIds = new Set<number>()
+    for (const id of ids) {
+      qc.getQueryData<SongDetail>(keys.song(id))?.drafts.forEach((d) => draftIds.add(d.id))
+    }
+    for (const [, draft] of qc.getQueriesData<Draft>({ queryKey: ['draft'] })) {
+      if (draft && ids.has(draft.song_id)) draftIds.add(draft.id)
+    }
+    for (const id of draftIds) {
+      qc.removeQueries({ queryKey: keys.draft(id) })
+      qc.removeQueries({ queryKey: keys.analysis(id) })
+      qc.removeQueries({ queryKey: keys.revisions(id) })
+    }
     for (const id of ids) qc.removeQueries({ queryKey: keys.song(id) })
   }
 

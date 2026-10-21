@@ -4,12 +4,17 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Songcraft</title>
+    <title>LyriSketch</title>
     <script>
       // Apply the saved theme before first paint (no flash); settings.ts takes over after.
       try {
         var s = (JSON.parse(localStorage.getItem('songcraft-settings') || '{}').state) || {}
         var t = s.theme || 'system'
+        if (t.indexOf('custom-') === 0) {
+          var c = (s.customThemes || []).filter(function (x) { return x.id === t })[0]
+          if (c) for (var k in c.tokens) document.documentElement.style.setProperty(k, c.tokens[k])
+          t = c ? 'custom' : 'system'
+        }
         if (t === 'system') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
         document.documentElement.dataset.theme = t
         if (s.underlineWidth) document.documentElement.style.setProperty('--seg-width', s.underlineWidth + 'px')
