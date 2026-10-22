@@ -1,4 +1,4 @@
-// Mirrors api/schemas.py and backend/analysis/{models,document}.py.
+// Mirrors Worker responses in frontend/cloudflare/worker.ts and analysis.ts.
 
 export interface Project {
   id: number

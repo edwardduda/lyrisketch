@@ -6,25 +6,32 @@ judges artistic quality.
 
 ## Components
 
+The hosted app is a React SPA and a TypeScript Cloudflare Worker on the same origin.
+The Worker talks to Supabase through two Data API functions.
+
 ```
-frontend/ (React + TipTap)  ──HTTP /api──▶  api/ (FastAPI, thin)
-                                              │
-                                              ▼
-                                  backend/database/repo.py  ── SQLite (SQLAlchemy)
-                                              │  hands cached profiles + overrides to
-                                              ▼
-                                  backend/analysis/ (pure; no I/O)
-                                    annotator ─▶ stress/meter ─▶ rhyme ─▶ compare ─▶ document
+frontend/src/ (React + TipTap)
+        │  HTTP /api
+        ▼
+frontend/cloudflare/worker.ts
+        ├── analysis.ts / phonetics.ts / rhyme.ts / compare.ts
+        │     CMU dict + Wink NLP; analyzer version worker-wink-1.0.0
+        └── Supabase Data API
+              songcraft_api / songcraft_commit_analysis
 ```
+
+`backend/analysis/` is the legacy local Python reference (analyzer version
+`rules-0.1.0`). The Worker uses Wink NLP instead of spaCy, so grammar tags and
+scores can differ. Cached profiles are not shared between the two analyzers.
 
 Inference, scoring, storage and rendering are kept separate:
 
 | Layer | Owns | Swappable? |
 |---|---|---|
-| `analysis/annotator.py` | text → `WordProfile`s (syllables, lexical stress, phonemes, POS) | Yes. Implement the `Annotator` protocol. This is where an LLM annotator plugs in (`backend/agents/`). |
-| `analysis/stress.py`, `rhyme.py`, `compare.py` | Deterministic scoring over profiles | Pure functions; tuned in `config.py` |
-| `analysis/document.py` | Draft-level assembly: line positions, rhyme groups per section, scaffold alignment | Pure; takes cached profiles as input |
-| `database/repo.py` | Autosave, revisions, profile cache, overrides | Storage only |
+| `frontend/cloudflare/phonetics.ts`, `analysis.ts` | text → `WordProfile`s (syllables, lexical stress, phonemes, POS) | Yes. A later annotator can emit the same profiles. |
+| `frontend/cloudflare/analysis.ts`, `rhyme.ts`, `compare.ts` | Deterministic scoring over profiles | Pure functions; weights live next to the Worker analysis code |
+| `frontend/cloudflare/analysis.ts` | Draft-level assembly: line positions, rhyme groups per section, scaffold alignment | Pure; takes cached profiles as input |
+| `public.songcraft_api`, `public.songcraft_commit_analysis` | Autosave, revisions, profile cache, overrides | Storage only |
 | `frontend/src/editor/analysisPlugin.ts` | Underline and rhyme-chip decorations | Rendering only |
 
 ## Rule-based baseline (current)

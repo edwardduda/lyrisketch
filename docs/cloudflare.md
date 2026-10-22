@@ -57,7 +57,7 @@ POS tags come from [Wink NLP](https://winkjs.org/wink-nlp/processing-pipeline.ht
 instead of spaCy, so grammar tags and scores can differ from the local Python
 analyzer. A separate analyzer version prevents mixing their cached profiles.
 The dictionary and its license are committed under `frontend/cloudflare/data/`;
-regenerate with `.venv/bin/python scripts/export_worker_dictionary.py` when updating
+regenerate with `uv run python -m scripts.export_worker_dictionary` when updating
 CMUdict or syllabify. Deployment does not require Python.
 
 Results persist in Supabase's existing `line_analyses` table. GET analysis only

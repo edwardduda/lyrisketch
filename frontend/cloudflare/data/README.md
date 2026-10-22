@@ -7,7 +7,7 @@ ARPAbet phones; `/` separates syllables. Entries without vowels are omitted.
 Regenerate from the repository root with:
 
 ```sh
-.venv/bin/python scripts/export_worker_dictionary.py
+uv run python -m scripts.export_worker_dictionary
 ```
 
 The exporter uses the existing Python environment. Cloudflare builds use the

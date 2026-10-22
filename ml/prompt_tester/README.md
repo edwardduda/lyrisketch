@@ -4,13 +4,14 @@ Run this on your **Mac**, where the repo lives. Requests go over Tailscale to
 `http://100.94.241.111:8888/v1`; generation happens on the remote Unsloth machine.
 You do not need to copy the repo there or run this inside your SSH session.
 
-Requires Python 3.12+ (the repo's existing `.venv` works). No packages to install.
+Requires Python 3.12+. The tester needs no packages, so `python3` works; the
+examples use `ml/.venv` so they stay isolated from the app's root environment.
 Run the examples below from the repo root, `/Users/edwardduda/Desktop/songcraft`.
 
 ## Recommended run
 
 ```bash
-.venv/bin/python prompt_tester/start.py
+ml/.venv/bin/python ml/prompt_tester/start.py
 ```
 
 This launcher uses this Mac's existing `spark` SSH alias, opens a dedicated forward
@@ -20,21 +21,21 @@ does not affect it. No separate tunnel terminal or port selection is needed.
 Unsloth must still have **Settings → API → Keyless API access → Chat and inference**
 enabled. If a stale token is exported, run `unset UNSLOTH_API_KEY`.
 
-The launcher defaults to **thinking off** and a **4096-token** output limit. The
+The launcher defaults to **thinking on** and a **16000-token** output limit. The
 model/backend must support `chat_template_kwargs.enable_thinking`. This is useful
 for lyric feedback: one saved thinking-enabled run consumed all 4096 tokens in
 290 seconds without returning a visible answer. A larger limit alone can make
-that wait longer. Thinking can be set explicitly when comparing prompts:
+that wait longer. Thinking can be turned off when comparing prompts:
 
 ```bash
-.venv/bin/python prompt_tester/start.py --thinking on --max-tokens 16000 --timeout 1800
+ml/.venv/bin/python ml/prompt_tester/start.py --thinking off --max-tokens 4096 --timeout 1800
 ```
 
 All `run.py` options also work with `start.py`; later examples using `run.py` assume
 you have configured a manual connection. For example, check the managed connection:
 
 ```bash
-.venv/bin/python prompt_tester/start.py --list-models
+ml/.venv/bin/python ml/prompt_tester/start.py --list-models
 ```
 
 The script prints a waiting message every 15 seconds during generation and reports
@@ -52,7 +53,7 @@ These are two diagnostic samples, not a guarantee of future latency.
 ## Manual connection
 
 ```bash
-.venv/bin/python prompt_tester/run.py --list-models
+ml/.venv/bin/python ml/prompt_tester/run.py --list-models
 ```
 
 The script connects without authentication by default, for a keyless Unsloth server.
@@ -77,8 +78,8 @@ Keep that terminal open. In your local repo terminal:
 ```bash
 unset UNSLOTH_API_KEY
 export UNSLOTH_BASE_URL=http://127.0.0.1:18889/v1
-.venv/bin/python prompt_tester/run.py --list-models
-.venv/bin/python prompt_tester/run.py
+ml/.venv/bin/python ml/prompt_tester/run.py --list-models
+ml/.venv/bin/python ml/prompt_tester/run.py
 ```
 
 The forward carries requests over your existing SSH access, and Unsloth sees a
@@ -102,7 +103,7 @@ and [its allowed private-LAN ranges](https://github.com/unslothai/unsloth/blob/m
 Then edit `prompts/system.txt` and `prompts/user.txt` in this folder and run:
 
 ```bash
-.venv/bin/python prompt_tester/run.py
+ml/.venv/bin/python ml/prompt_tester/run.py
 ```
 
 The script detects the model marked `loaded` in `/v1/models`. If there are multiple
@@ -110,7 +111,7 @@ loaded models or the server cannot identify one, pass the exact ID from the list
 Repo and quantized IDs for the same loaded GGUF are treated as aliases:
 
 ```bash
-.venv/bin/python prompt_tester/run.py --model 'exact-model-id-from-list'
+ml/.venv/bin/python ml/prompt_tester/run.py --model 'exact-model-id-from-list'
 ```
 
 If you enable authentication later, create a key in **Unsloth → Settings → API**
@@ -129,10 +130,10 @@ authorization key to its output files.
 ## Compare system prompts
 
 ```bash
-.venv/bin/python prompt_tester/run.py \
-  --system prompt_tester/prompts/system.txt \
-  --system prompt_tester/prompts/system_concise.txt \
-  --user-file prompt_tester/prompts/user.txt \
+ml/.venv/bin/python ml/prompt_tester/run.py \
+  --system ml/prompt_tester/prompts/system.txt \
+  --system ml/prompt_tester/prompts/system_concise.txt \
+  --user-file ml/prompt_tester/prompts/user.txt \
   --repeat 2
 ```
 
@@ -145,14 +146,14 @@ without templating or trimming their contents.
 For a quick inline user message:
 
 ```bash
-.venv/bin/python prompt_tester/run.py \
-  --system prompt_tester/prompts/system.txt \
+ml/.venv/bin/python ml/prompt_tester/run.py \
+  --system ml/prompt_tester/prompts/system.txt \
   --user 'Give me three ways to make this image more concrete: a light inside the rain.'
 ```
 
 ## Inspect results
 
-Each invocation creates a unique folder under `prompt_tester/results/`:
+Each invocation creates a unique folder under `ml/prompt_tester/results/`:
 
 ```text
 results/<UTC timestamp>-<unique suffix>/
@@ -188,13 +189,13 @@ Saved results contain the complete prompt text and model responses.
 ## Generation settings
 
 ```bash
-.venv/bin/python prompt_tester/run.py \
+ml/.venv/bin/python ml/prompt_tester/run.py \
   --temperature 0.7 --top-p 0.9 --seed 42 --max-tokens 4096
 ```
 
 Temperature, top-p, and seed are omitted unless supplied, preserving the server's
 settings. Direct `run.py` keeps a 16000-token default and the server's thinking
-setting; `start.py` uses 4096 and thinking off. The output budget includes reasoning
+setting; `start.py` uses 16000 tokens and thinking on. The output budget includes reasoning
 when the backend counts it that way. At about 14 tokens/second, consuming 16000
 tokens would take around 19 minutes, exceeding the default 600-second timeout.
 A seed is best-effort and is
@@ -218,7 +219,7 @@ token limit, and number of completions cannot be overridden in that file.
 Preview requests without an API key, network calls, or result files:
 
 ```bash
-.venv/bin/python prompt_tester/run.py --dry-run
+ml/.venv/bin/python ml/prompt_tester/run.py --dry-run
 ```
 
 Override the endpoint with `--base-url` or `UNSLOTH_BASE_URL`; a URL without `/v1`
@@ -246,7 +247,7 @@ API reference: [Unsloth's API documentation](https://unsloth.ai/docs/basics/api)
 ## Local verification
 
 ```bash
-.venv/bin/python -m unittest discover -s prompt_tester -p 'test_*.py' -v
+ml/.venv/bin/python -m unittest discover -s ml/prompt_tester -p 'test_*.py' -v
 ```
 
 These tests use a local mock HTTP server and never call your remote model.

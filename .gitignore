@@ -19,3 +19,4 @@ python_modules/
 .env.*
 !.env.example
 *.csv
+supabase/.temp/
