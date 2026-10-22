@@ -6,6 +6,7 @@ import Text from '@tiptap/extension-text'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { memo, useEffect, useLayoutEffect, useRef } from 'react'
 import { api } from '../api/client'
+import { currentUserId, sessionEpoch } from '../auth/session'
 import { keys, useAnalysis } from '../api/hooks'
 import type { Draft } from '../api/types'
 import { useAnalysisActions } from '../lib/useAnalysisActions'
@@ -39,24 +40,38 @@ export const LyricEditor = memo(function LyricEditor({ draft }: { draft: Draft }
   const runRef = useRef(run)
   const timer = useRef<number | undefined>(undefined)
   const pending = useRef<string | null>(null)
+  const inFlight = useRef<Promise<void> | null>(null)
+  const identity = useRef({ userId: currentUserId(), epoch: sessionEpoch() })
+  const ownsSession = () => identity.current.userId === currentUserId() && identity.current.epoch === sessionEpoch()
 
   const save = async () => {
     window.clearTimeout(timer.current)
+    if (!ownsSession()) return
+    if (inFlight.current) {
+      await inFlight.current
+      if (ownsSession() && pending.current != null && useUI.getState().saveStatus !== 'error') await saveRef.current()
+      return
+    }
     const content = pending.current
     if (content == null) return
     pending.current = null
     set({ saveStatus: 'saving' })
-    try {
+    const operation = (async () => { try {
       const saved = await api.saveDraft(draft.id, { content })
+      if (!ownsSession()) return
       qc.setQueryData(keys.draft(draft.id), saved)
       set({ saveStatus: pending.current == null ? 'saved' : 'dirty', savedAt: saved.updated_at })
       qc.invalidateQueries({ queryKey: ['songs'] })
       qc.invalidateQueries({ queryKey: keys.song(draft.song_id) })
       qc.invalidateQueries({ queryKey: keys.revisions(draft.id) })
     } catch {
+      if (!ownsSession()) return
       pending.current ??= content
       set({ saveStatus: 'error' })
-    }
+    } })()
+    inFlight.current = operation
+    await operation
+    inFlight.current = null
   }
   const saveRef = useRef(save)
   useLayoutEffect(() => {
@@ -89,7 +104,8 @@ export const LyricEditor = memo(function LyricEditor({ draft }: { draft: Draft }
           if (offset + node.nodeSize > from && offset <= to) lines.push(i)
           i++
         })
-        set({ selectedLines: lines, inspectedLine: lines[0] ?? useUI.getState().inspectedLine })
+        set({ selectedLines: lines, ...(!useUI.getState().inspectorPinned
+          ? { inspectedLine: lines[0] ?? useUI.getState().inspectedLine } : {}) })
       },
     },
     [draft.id],
@@ -99,35 +115,59 @@ export const LyricEditor = memo(function LyricEditor({ draft }: { draft: Draft }
   useEffect(() => {
     set({ saveStatus: 'saved', savedAt: draft.updated_at })
     return () => {
-      saveRef.current()
+      window.clearTimeout(timer.current)
+      void saveRef.current()
     }
   }, [draft.id])
 
   useEffect(() => {
     if (!editor) return
     editorBridge.getText = () => paragraphTexts(editor.state.doc).join('\n')
-    editorBridge.flush = () => saveRef.current()
+    editorBridge.selectLine = (line) => {
+      let index = 0
+      editor.state.doc.forEach((_node, offset) => {
+        if (index++ === line) editor.commands.setTextSelection(offset + 1)
+      })
+      editor.view.dom.querySelector(`[data-line="${line}"]`)?.scrollIntoView({ block: 'nearest' })
+    }
+    editorBridge.flush = async () => {
+      // Wait for an existing save, then drain text typed while that save ran.
+      do {
+        await saveRef.current()
+        if (!ownsSession()) return
+        if (useUI.getState().saveStatus === 'error') throw new Error('Your latest edits could not be saved. Please retry signing out.')
+      } while (pending.current != null || inFlight.current)
+    }
     return () => {
       editorBridge.getText = () => null
       editorBridge.flush = async () => {}
+      editorBridge.selectLine = () => {}
     }
   }, [editor])
 
   useEffect(() => {
     if (!editor || editor.isDestroyed) return
     editor.view.dispatch(
-      editor.state.tr.setMeta(analysisKey, { analysis: analysis ?? null, lens, showRhymes }),
+      editor.state.tr.setMeta(analysisKey, { analysis: analysis ?? null, lens, showRhymes,
+        inspectedLine: useUI.getState().toolsOpen ? useUI.getState().inspectedLine : null }),
     )
   }, [editor, analysis, lens, showRhymes])
+
+  // Decorations mark the inspected line without re-rendering TipTap or disturbing selection.
+  useEffect(() => useUI.subscribe((state, prev) => {
+    if (!editor || editor.isDestroyed || (state.inspectedLine === prev.inspectedLine && state.toolsOpen === prev.toolsOpen)) return
+    editor.view.dispatch(editor.state.tr.setMeta(analysisKey, {
+      inspectedLine: state.toolsOpen ? state.inspectedLine : null,
+    }))
+  }), [editor])
 
   // Hover colors come from CSS :hover only. Never mutate ProseMirror's DOM here: it reads
   // attribute changes as edits and resets the selection, which broke drag-selecting text.
   const onMouseMove = (e: React.MouseEvent) => {
-    if (e.buttons) return // selecting text; leave the inspector alone
+    if (e.buttons || useUI.getState().inspectorPinned) return
     const p = (e.target as HTMLElement).closest<HTMLElement>('[data-line]')
-    // Only an analyzed (or stale) line replaces the inspected one; leaving the lyrics, or
-    // crossing headers and blank lines on the way to the Tools panel, keeps it in place.
-    if (!p || !(p.classList.contains('analyzed') || p.classList.contains('stale'))) return
+    // Keep the pair visible when crossing headers or blank space to reach the tools.
+    if (!p || !p.textContent?.trim() || p.classList.contains('section-header')) return
     const line = Number(p.dataset.line)
     if (useUI.getState().inspectedLine !== line) set({ inspectedLine: line })
   }

@@ -4,7 +4,7 @@ import type { AnalysisContext } from './analysis'
 import { wordProfile } from './phonetics'
 
 // The database secret is optional until it is added through Cloudflare settings.
-export type WorkerEnv = Env & { SUPABASE_SECRET_KEY?: string }
+export type WorkerEnv = Env & { SUPABASE_SECRET_KEY?: string; SUPABASE_PUBLISHABLE_KEY?: string }
 
 const id = z.coerce.number().int().positive()
 const projectIn = z.object({ name: z.string().min(1).max(120), color: z.string().max(16).default('#7cb4f0') })
@@ -51,19 +51,60 @@ function utcDates(value: unknown): unknown {
   return value
 }
 
-export async function rpc(env: WorkerEnv, action: string, data: Record<string, unknown>, fetcher: typeof fetch = networkFetch): Promise<unknown> {
-  if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) throw new ApiError(503, 'Supabase is not connected. Add SUPABASE_SECRET_KEY in Cloudflare settings.')
+function projectUrl(env: WorkerEnv) {
+  if (!env.SUPABASE_URL) throw new ApiError(503, 'Supabase is not configured.')
   const url = new URL(env.SUPABASE_URL)
   if (url.protocol !== 'https:' || !url.hostname.endsWith('.supabase.co')) throw new ApiError(503, 'Invalid Supabase project URL.')
-  const headers: Record<string, string> = { apikey: env.SUPABASE_SECRET_KEY, 'Content-Type': 'application/json' }
-  // Legacy service_role JWTs need an explicit bearer token. New opaque secrets
-  // are translated by Supabase's gateway using only the apikey header.
-  if (!env.SUPABASE_SECRET_KEY.startsWith('sb_secret_')) headers.Authorization = `Bearer ${env.SUPABASE_SECRET_KEY}`
+  return url
+}
+
+function publishableKey(env: WorkerEnv) {
+  const key = env.SUPABASE_PUBLISHABLE_KEY
+  // Never return an accidentally configured server credential to the browser.
+  let legacyRole: string | null = null
+  try { legacyRole = JSON.parse(atob(key?.split('.')[1] ?? '')).role } catch { /* opaque key */ }
+  if (!key || (!key.startsWith('sb_publishable_') && legacyRole !== 'anon')) {
+    throw new ApiError(503, 'Authentication is not configured. Add SUPABASE_PUBLISHABLE_KEY in Cloudflare settings.')
+  }
+  return key
+}
+
+interface AuthUser { id: string; email: string; email_confirmed_at?: string | null; is_anonymous?: boolean }
+
+async function authenticate(request: Request, env: WorkerEnv, fetcher: typeof fetch) {
+  const token = /^Bearer (\S+)$/i.exec(request.headers.get('Authorization') ?? '')?.[1]
+  if (!token) throw new ApiError(401, 'Sign in to continue.')
   let response: Response
   try {
-    response = await fetcher(new URL('/rest/v1/rpc/songcraft_api', url), {
+    response = await fetcher(new URL('/auth/v1/user', projectUrl(env)), {
+      headers: { apikey: publishableKey(env), Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(10_000), redirect: 'manual',
+    })
+  } catch (error) {
+    if (error instanceof ApiError) throw error
+    throw new ApiError(503, 'Cannot verify your session. Try again shortly.')
+  }
+  if (response.status === 401 || response.status === 403) throw new ApiError(401, 'Your session expired. Sign in again.')
+  if (!response.ok) throw new ApiError(503, 'Cannot verify your session. Try again shortly.')
+  const user = await response.json() as AuthUser
+  if (!user.id || !user.email) throw new ApiError(401, 'Invalid session. Sign in again.')
+  if (!user.email_confirmed_at || user.is_anonymous) throw new ApiError(403, 'Confirm your email before continuing.')
+  return { token, user }
+}
+
+export async function rpc(env: WorkerEnv, action: string, data: Record<string, unknown>, token: string, fetcher: typeof fetch = networkFetch, actorId?: string): Promise<unknown> {
+  const url = projectUrl(env)
+  const server = action === 'analysis.commit'
+  if (server && !env.SUPABASE_SECRET_KEY) throw new ApiError(503, 'Analysis saving is not configured. Add SUPABASE_SECRET_KEY in Cloudflare settings.')
+  const key = server ? env.SUPABASE_SECRET_KEY! : publishableKey(env)
+  const headers: Record<string, string> = { apikey: key, 'Content-Type': 'application/json' }
+  if (!server) headers.Authorization = `Bearer ${token}`
+  else if (!key.startsWith('sb_secret_')) headers.Authorization = `Bearer ${key}`
+  let response: Response
+  try {
+    response = await fetcher(new URL(`/rest/v1/rpc/${server ? 'songcraft_commit_analysis' : 'songcraft_api'}`, url), {
       method: 'POST', headers,
-      body: JSON.stringify({ action, data }), signal: AbortSignal.timeout(20_000), redirect: 'manual',
+      body: JSON.stringify(server ? { actor_user_id: actorId, data } : { action, data }), signal: AbortSignal.timeout(20_000), redirect: 'manual',
     })
   } catch (error) {
     // Never log exception messages: malformed credential headers could contain secrets.
@@ -76,6 +117,8 @@ export async function rpc(env: WorkerEnv, action: string, data: Record<string, u
     if (result?.code === 'P0001') throw new ApiError(409, result.message ?? 'This change is not allowed.')
     if (result?.code?.startsWith('22') || result?.code?.startsWith('23')) throw new ApiError(422, 'Invalid data for this record.')
     console.warn(JSON.stringify({ event: 'supabase_error', action, status: response.status, code: result?.code }))
+    if (!server && response.status === 401) throw new ApiError(401, 'Your session expired. Sign in again.')
+    if (!server && response.status === 403) throw new ApiError(403, 'This action is not allowed for your account.')
     if (response.status === 401 || response.status === 403) {
       throw new ApiError(503, 'Supabase denied server access. Set SUPABASE_SECRET_KEY to a secret key (sb_secret_...) or legacy service_role key, not a publishable or anon key.')
     }
@@ -88,9 +131,15 @@ export async function handleApi(request: Request, env: WorkerEnv, fetcher: typeo
   const url = new URL(request.url)
   const path = url.pathname.replace(/\/$/, '')
   const method = request.method
-  const call = (action: string, data: Record<string, unknown> = {}) => rpc(env, action, data, fetcher)
   try {
     if (method === 'GET' && path === '/api/health') return json({ ok: true, runtime: 'cloudflare', database_configured: Boolean(env.SUPABASE_SECRET_KEY), analysis_available: true, analyzer_version: ANALYZER_VERSION })
+    if (method === 'GET' && path === '/api/auth/config') return json({ url: projectUrl(env).origin, publishableKey: publishableKey(env) })
+    const { token, user } = await authenticate(request, env, fetcher)
+    const call = (action: string, data: Record<string, unknown> = {}) => rpc(env, action, data, token, fetcher, user.id)
+    if (method === 'GET' && path === '/api/me') {
+      const profile = await call('profile.get')
+      return json({ id: user.id, email: user.email, profile })
+    }
     if (method === 'GET' && path === '/api/ready') return json(await call('ready'))
     if (method === 'GET' && path.startsWith('/api/analysis/word/')) {
       const word = z.string().min(1).max(120).regex(/^['’]?[A-Za-z0-9]+(?:['’][A-Za-z]+)*['’]?$/).parse(decodeURIComponent(path.slice('/api/analysis/word/'.length)))

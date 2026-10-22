@@ -3,6 +3,7 @@ import { History, PanelLeft, RotateCcw, ServerOff } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { api, OFFLINE_EVENT } from './api/client'
+import { useAuth } from './auth/AuthContext'
 import { keys, useDraft, useProjects, useSong, useSongs } from './api/hooks'
 import { DraftStrip } from './components/DraftStrip'
 import { RhymePopover } from './components/RhymePopover'
@@ -82,15 +83,15 @@ function OfflineBanner() {
     <div className="offline-banner" role="alert">
       <ServerOff size={18} />
       <div>
-        <strong>Can't reach the LyriSketch API.</strong> Saving and analysis are paused. Start it
-        from the project folder, and this page reconnects on its own:
-        <code>uv run uvicorn api.main:app --port 8000</code>
+        <strong>Can't reach your workspace.</strong> Saving and analysis are paused. Check
+        your connection; this page reconnects on its own.
       </div>
     </div>
   )
 }
 
 export default function App() {
+  const { signingOut } = useAuth()
   // Select only what App renders: a whole-store subscription would re-render the editor on
   // every selection change, and TipTap re-applies its state on each render, which fights an
   // in-progress drag selection.
@@ -111,7 +112,7 @@ export default function App() {
   const { data: songs = [] } = useSongs(projectId, '')
   const { data: song } = useSong(songId)
   const { data: draft } = useDraft(draftId)
-  const [openTool, setOpenTool] = useState<ToolId | null>('analyze')
+  const [openTool, setOpenTool] = useState<ToolId>('analyze')
   const [epoch, setEpoch] = useState(0)
   const [settingsOpen, setSettingsOpen] = useState(false)
   useEffect(() => applySettings(), [])
@@ -172,7 +173,7 @@ export default function App() {
   }, [set, settingsOpen])
 
   return (
-    <div className={`app${sidebarOpen ? '' : ' no-sidebar'}${toolsOpen ? '' : ' no-tools'}`}>
+    <div inert={signingOut} className={`app${sidebarOpen ? '' : ' no-sidebar'}${toolsOpen ? '' : ' no-tools'}`}>
       {sidebarOpen && (
         <>
           <Sidebar onOpenSettings={() => setSettingsOpen(true)} />

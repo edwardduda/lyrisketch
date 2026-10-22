@@ -1,3 +1,5 @@
 # Local development only. Copy to .dev.vars and fill in your Supabase secret key.
 # In production, add this as an encrypted Cloudflare Worker secret instead.
 SUPABASE_SECRET_KEY=""
+# Public browser key (sb_publishable_... or legacy anon JWT); never a server secret.
+SUPABASE_PUBLISHABLE_KEY=""

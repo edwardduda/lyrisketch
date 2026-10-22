@@ -18,8 +18,9 @@ interface UIState {
   songHistory: number[]
   sidebarOpen: boolean
   toolsOpen: boolean
-  /** Line shown in the inspector: last hovered analyzed line or the cursor line. Sticky. */
+  /** Line shown in the inspector: hovered lyric or cursor line, unless pinned. */
   inspectedLine: number | null
+  inspectorPinned: boolean
   selectedLines: number[]
   previewRevision: Revision | null
   saveStatus: SaveStatus
@@ -41,6 +42,7 @@ export const useUI = create<UIState>((set, get) => ({
   sidebarOpen: true,
   toolsOpen: true,
   inspectedLine: null,
+  inspectorPinned: false,
   selectedLines: [],
   previewRevision: null,
   saveStatus: 'saved',
@@ -58,6 +60,7 @@ export const useUI = create<UIState>((set, get) => ({
       songHistory: songId ? [...songHistory, songId].slice(-20) : songHistory,
       previewRevision: null,
       inspectedLine: null,
+      inspectorPinned: false,
       selectedLines: [],
       rhymeEdit: null,
     })
@@ -66,10 +69,10 @@ export const useUI = create<UIState>((set, get) => ({
     const history = [...get().songHistory]
     const prev = history.pop()
     if (prev != null)
-      set({ songId: prev, draftId: null, songHistory: history, previewRevision: null, inspectedLine: null })
+      set({ songId: prev, draftId: null, songHistory: history, previewRevision: null, inspectedLine: null, inspectorPinned: false })
   },
   setDraft: (id) =>
-    set({ draftId: id, previewRevision: null, inspectedLine: null, selectedLines: [], rhymeEdit: null }),
+    set({ draftId: id, previewRevision: null, inspectedLine: null, inspectorPinned: false, selectedLines: [], rhymeEdit: null }),
   set: (patch) => set(patch),
 }))
 
@@ -77,6 +80,18 @@ export const useUI = create<UIState>((set, get) => ({
 export const editorBridge = {
   getText: (): string | null => null,
   flush: async (): Promise<void> => {},
+  selectLine: (_line: number): void => {},
+}
+
+export function resetWorkspace() {
+  useUI.setState({
+    projectId: null, songId: null, draftId: null, songHistory: [],
+    inspectedLine: null, inspectorPinned: false, selectedLines: [], previewRevision: null,
+    saveStatus: 'saved', savedAt: null, rhymeEdit: null,
+  })
+  editorBridge.getText = () => null
+  editorBridge.flush = async () => {}
+  editorBridge.selectLine = () => {}
 }
 
 /** Opens the rhyme group/type popover for a line (from a chip or the line inspector). */

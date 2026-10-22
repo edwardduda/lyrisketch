@@ -10,21 +10,23 @@ The hosted version uses a TypeScript Cloudflare Worker and Supabase's Data API.
 See [docs/cloudflare.md](docs/cloudflare.md) for database setup, local development,
 tests and deployment. All analysis tools run in the Worker; no Python server is needed for the hosted version.
 
+The hosted landing page is email/password login, with confirmed-email signup and
+private account workspaces. See [authentication setup and migration](docs/authentication.md)
+before deploying to an existing shared database. Supabase's default email sender
+is retained for testing with project-team addresses.
+
 ## Legacy local analyzer
 
 Requires [uv](https://docs.astral.sh/uv/) and Node 20+.
+The Python/SQLite API remains available for local analysis and backend development.
+The account-enabled web UI uses the Cloudflare Worker development setup linked above.
 
 ```bash
 uv sync
 uv run uvicorn api.main:app --port 8000 --reload
 ```
 
-```bash
-npm --prefix frontend install
-npm --prefix frontend run dev
-```
-
-Open http://localhost:5173. On first start the API seeds a SQLite database
+On first start the Python API seeds a SQLite database
 (`backend/database/songcraft.db`) with the sample projects and the song "Another Tomorrow"
 (Draft 1 is the scaffold, and Draft 2 is a rewrite to compare against it).
 

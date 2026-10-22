@@ -7,6 +7,7 @@ import type {
   SongDetail,
   SongSummary,
 } from './types'
+import { beginRequest, SESSION_EXPIRED_EVENT } from '../auth/session'
 
 export class ApiError extends Error {
   status: number
@@ -17,7 +18,7 @@ export class ApiError extends Error {
 }
 
 export const OFFLINE_MESSAGE =
-  "Can't reach the LyriSketch API. Start it with: uv run uvicorn api.main:app --port 8000"
+  "Can't reach your workspace. Check your connection and try again."
 
 /** Fired whenever a request finds the API unreachable, so the app can show it at once. */
 export const OFFLINE_EVENT = 'songcraft:api-offline'
@@ -28,27 +29,39 @@ function offline(): ApiError {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const scope = beginRequest()
   let res: Response
   try {
     res = await fetch(`/api${path}`, {
       ...init,
-      headers: { 'Content-Type': 'application/json', ...init?.headers },
+      signal: scope.signal,
+      headers: { 'Content-Type': 'application/json', ...(scope.token ? { Authorization: `Bearer ${scope.token}` } : {}), ...init?.headers },
     })
-  } catch {
+  } catch (error) {
+    scope.finish()
+    if (!scope.current() || scope.signal.aborted) throw new DOMException('Session changed', 'AbortError')
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
     throw offline()
   }
-  if (!res.ok) {
-    let detail: string | null = null
-    try {
-      detail = (await res.json()).detail ?? null
-    } catch {
-      /* non-JSON error body */
+  try {
+    if (!scope.current()) throw new DOMException('Session changed', 'AbortError')
+    if (!res.ok) {
+      let detail: string | null = null
+      try {
+        detail = (await res.json()).detail ?? null
+      } catch {
+        /* non-JSON error body */
+      }
+      if (!scope.current()) throw new DOMException('Session changed', 'AbortError')
+      if (res.status === 401) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+      // The Vite dev proxy answers with a bare 5xx when the API process isn't running.
+      if (detail == null && res.status >= 500) throw offline()
+      throw new ApiError(res.status, detail ?? res.statusText)
     }
-    // The Vite dev proxy answers with a bare 5xx when the API process isn't running.
-    if (detail == null && res.status >= 500) throw offline()
-    throw new ApiError(res.status, detail ?? res.statusText)
-  }
-  return res.status === 204 ? (undefined as T) : res.json()
+    const data = res.status === 204 ? (undefined as T) : await res.json() as T
+    if (!scope.current()) throw new DOMException('Session changed', 'AbortError')
+    return data
+  } finally { scope.finish() }
 }
 
 const json = (method: string, body?: unknown): RequestInit => ({
@@ -63,6 +76,7 @@ export interface AnalyzeBody {
 }
 
 export const api = {
+  me: () => request<{ id: string; email: string; profile: { first_name: string; last_name: string } | null }>('/me'),
   health: () => request<{ ok: boolean }>('/health'),
   projects: () => request<Project[]>('/projects'),
   createProject: (name: string, color: string) =>

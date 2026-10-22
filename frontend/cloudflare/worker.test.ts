@@ -1,31 +1,66 @@
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
-import { handleApi } from './worker'
+import { handleApi, rpc } from './worker'
 import { buildAnalysis, ANALYZER_VERSION } from './analysis'
 import type { WorkerEnv } from './worker'
 
 const database = new PGlite()
-const env: WorkerEnv = { SUPABASE_URL: 'https://gsqecjjzjmsqnjbhfgzw.supabase.co', SUPABASE_SECRET_KEY: 'sb_secret_test_only' }
+const alice = '11111111-1111-4111-8111-111111111111'
+const bob = '22222222-2222-4222-8222-222222222222'
+const unconfirmed = '33333333-3333-4333-8333-333333333333'
+const env: WorkerEnv = { SUPABASE_URL: 'https://gsqecjjzjmsqnjbhfgzw.supabase.co', SUPABASE_SECRET_KEY: 'sb_secret_test_only', SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test_only' }
 const calls: { action: string; data: Record<string, unknown> }[] = []
-const fetcher: typeof fetch = async (input, init) => {
-  expect(String(input)).toBe(env.SUPABASE_URL + '/rest/v1/rpc/songcraft_api')
-  expect((init?.headers as Record<string, string>).apikey).toBe(env.SUPABASE_SECRET_KEY)
-  expect((init?.headers as Record<string, string>).Authorization).toBeUndefined()
-  expect(init?.redirect).toBe('manual')
-  const payload = JSON.parse(String(init?.body)) as { action: string; data: Record<string, unknown> }
-  calls.push(payload)
+const bootstrap = `
+  create role anon; create role authenticated; create role service_role bypassrls;
+  create schema auth;
+  create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz, is_anonymous boolean default false, raw_user_meta_data jsonb);
+  create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+  grant usage on schema auth to authenticated, service_role;
+`
+async function asRole<T>(role: string, userId: string, query: () => Promise<T>): Promise<T> {
+  await database.exec('BEGIN')
   try {
-    const result = await database.query<{ result: unknown }>('select public.songcraft_api($1, $2::jsonb) as result', [payload.action, JSON.stringify(payload.data)])
+    await database.exec(`set local role ${role}`)
+    await database.query("select set_config('request.jwt.claim.sub', $1, true)", [userId])
+    const result = await query()
+    await database.exec('COMMIT')
+    return result
+  } catch (error) { await database.exec('ROLLBACK'); throw error }
+}
+const commit = (data: unknown, userId = alice) => asRole('service_role', '', () => database.query('select public.songcraft_commit_analysis($1, $2::jsonb)', [userId, JSON.stringify(data)]))
+const fetcher: typeof fetch = async (input, init) => {
+  const url = String(input)
+  const headers = init?.headers as Record<string, string>
+  const token = headers.Authorization?.slice('Bearer '.length)
+  const userId = token === 'token-b' ? bob : token === 'token-unconfirmed' ? unconfirmed : alice
+  if (url.endsWith('/auth/v1/user')) {
+    expect(headers.apikey).toBe(env.SUPABASE_PUBLISHABLE_KEY)
+    if (!['token-a', 'token-b', 'token-unconfirmed'].includes(token)) return Response.json({}, { status: 401 })
+    return Response.json({ id: userId, email: userId + '@example.test', email_confirmed_at: userId === unconfirmed ? null : '2026-10-21T00:00:00Z' })
+  }
+  const server = url.endsWith('/songcraft_commit_analysis')
+  expect(url).toBe(env.SUPABASE_URL + '/rest/v1/rpc/' + (server ? 'songcraft_commit_analysis' : 'songcraft_api'))
+  expect(headers.apikey).toBe(server ? env.SUPABASE_SECRET_KEY : env.SUPABASE_PUBLISHABLE_KEY)
+  expect(headers.Authorization).toBe(server ? undefined : `Bearer ${token}`)
+  expect(init?.redirect).toBe('manual')
+  const payload = JSON.parse(String(init?.body))
+  calls.push({ action: server ? 'analysis.commit' : payload.action, data: payload.data })
+  try {
+    const result = await asRole(server ? 'service_role' : 'authenticated', server ? '' : userId, () => database.query<{ result: unknown }>(
+      server ? 'select public.songcraft_commit_analysis($1, $2::jsonb) as result' : 'select public.songcraft_api($1, $2::jsonb) as result',
+      [server ? payload.actor_user_id : payload.action, JSON.stringify(payload.data)]))
     return Response.json(result.rows[0].result)
   } catch (error) {
     const e = error as { code: string; message: string }
-    return Response.json({ code: e.code, message: e.message }, { status: 400 })
+    return Response.json({ code: e.code, message: e.message }, { status: e.code === '42501' ? 403 : 400 })
   }
 }
-const request = (path: string, method = 'GET', data?: unknown) => handleApi(new Request('https://example.test/api' + path, {
-  method, ...(data === undefined ? {} : { body: JSON.stringify(data), headers: { 'Content-Type': 'application/json' } }),
+const requestAs = (token: string | null, path: string, method = 'GET', data?: unknown) => handleApi(new Request('https://example.test/api' + path, {
+  method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  ...(data === undefined ? {} : { body: JSON.stringify(data) }),
 }), env, fetcher)
+const request = (path: string, method = 'GET', data?: unknown) => requestAs('token-a', path, method, data)
 const send = async (path: string, method = 'GET', data?: unknown) => {
   const response = await request(path, method, data)
   const result = await response.json() as Record<string, any>
@@ -38,8 +73,9 @@ const newSong = async () => {
 }
 
 beforeAll(async () => {
-  await database.exec('create role anon; create role authenticated; create role service_role bypassrls;')
+  await database.exec(bootstrap)
   await database.exec(readFileSync(new URL('../../docs/supabase-schema.sql', import.meta.url), 'utf8'))
+  for (const id of [alice, bob, unconfirmed]) await database.query(`insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data) values($1,$2,$3,'{"first_name":"Test","last_name":"Writer"}')`, [id, id + '@example.test', id === unconfirmed ? null : '2026-10-21T00:00:00Z'])
 }, 30_000)
 afterAll(async () => { await database.close() })
 
@@ -77,7 +113,7 @@ describe('Cloudflare API backed by real PostgreSQL functions', () => {
 
   test('failed writes roll back and do not create partial songs', async () => {
     const project = await send('/projects', 'POST', { name: 'Rollback' })
-    await expect(database.query('select public.songcraft_api($1, $2::jsonb)', ['songs.create', JSON.stringify({ project_id: project.id, title: 'x'.repeat(201), content: '' })])).rejects.toThrow()
+    await expect(asRole('authenticated', alice, () => database.query('select public.songcraft_api($1, $2::jsonb)', ['songs.create', JSON.stringify({ project_id: project.id, title: 'x'.repeat(201), content: '' })]))).rejects.toThrow()
     expect(await send(`/songs?project_id=${project.id}`)).toEqual([])
     const song = await send('/songs', 'POST', { project_id: project.id })
     const bad = await request(`/songs/${song.id}`, 'PATCH', { project_id: 2147483647, title: 'Should not save' })
@@ -158,14 +194,14 @@ describe('Cloudflare API backed by real PostgreSQL functions', () => {
     const draft = await send(`/songs/${song.id}/drafts`, 'POST', { copy_from: first })
     const stale = { draft_id: draft.id, expected_content: draft.content, content: 'Must not save', analyzer_version: ANALYZER_VERSION, profiles: [], live_hashes: [], scaffold_id: first, scaffold_content: '[Verse 1]\n', scaffold_profiles: [], scaffold_live_hashes: [] }
     await send(`/drafts/${draft.id}`, 'PUT', { content: 'An edit during analysis' })
-    await expect(database.query('select public.songcraft_api($1, $2::jsonb)', ['analysis.commit', JSON.stringify(stale)])).rejects.toThrow(/draft changed/)
+    await expect(commit(stale)).rejects.toThrow(/draft changed/)
     expect((await send(`/drafts/${draft.id}`)).content).toBe('An edit during analysis')
     stale.expected_content = 'An edit during analysis'
     await send(`/drafts/${first}`, 'PUT', { content: 'A scaffold edit' })
-    await expect(database.query('select public.songcraft_api($1, $2::jsonb)', ['analysis.commit', JSON.stringify(stale)])).rejects.toThrow(/scaffold changed/)
+    await expect(commit(stale)).rejects.toThrow(/scaffold changed/)
     const third = await send(`/songs/${song.id}/drafts`, 'POST', {})
     await send(`/drafts/${third.id}/scaffold`, 'POST')
-    await expect(database.query('select public.songcraft_api($1, $2::jsonb)', ['analysis.commit', JSON.stringify(stale)])).rejects.toThrow(/scaffold changed/)
+    await expect(commit(stale)).rejects.toThrow(/scaffold changed/)
     expect((await database.query('select * from songcraft.line_analyses where draft_id = $1', [draft.id])).rows).toEqual([])
   })
 
@@ -178,59 +214,138 @@ describe('Cloudflare API backed by real PostgreSQL functions', () => {
     expect((await send(`/drafts/${draft}`)).content).toBe('[Verse]\nHello sky')
   })
 
-  test('browser roles cannot execute the API or read private tables; the server role can', async () => {
-    for (const role of ['anon', 'authenticated']) {
-      await database.exec(`set role ${role}`)
-      await expect(database.query("select public.songcraft_api('ready')")).rejects.toThrow(/permission denied/)
-      await expect(database.query('select * from songcraft.projects')).rejects.toThrow(/permission denied/)
-      await database.exec('reset role')
-    }
-    await database.exec('set role service_role')
-    expect((await database.query<{ result: { ok: boolean } }>("select public.songcraft_api('ready') as result")).rows[0].result.ok).toBe(true)
-    await database.exec('reset role')
+  test('database permissions reject anonymous, unconfirmed, and obsolete service RPC access', async () => {
+    await expect(asRole('anon', '', () => database.query("select public.songcraft_api('ready')"))).rejects.toThrow(/permission denied/)
+    await expect(asRole('service_role', '', () => database.query("select public.songcraft_api('ready')"))).rejects.toThrow(/permission denied/)
+    await expect(asRole('authenticated', unconfirmed, () => database.query("select public.songcraft_api('ready')"))).rejects.toThrow(/confirmed account/)
+    await expect(asRole('authenticated', alice, () => database.query('select public.songcraft_commit_analysis($1,$2)', [alice, '{}']))).rejects.toThrow(/permission denied/)
+    await expect(asRole('authenticated', alice, () => database.query("select songcraft.store_profiles(1,'x','[]','[]')"))).rejects.toThrow(/permission denied/)
+    await expect(asRole('authenticated', alice, () => database.query("delete from songcraft.line_analyses"))).rejects.toThrow(/permission denied/)
+    await expect(asRole('authenticated', alice, () => database.query("update songcraft.profiles set first_name='Spoofed'"))).rejects.toThrow(/permission denied/)
+  })
+
+  test('accounts cannot list, read, copy, move, restore, analyze or change another account’s records', async () => {
+    const song = await newSong(), draft = song.drafts[0].id
+    const second = await send(`/songs/${song.id}/drafts`, 'POST', {})
+    const revisions = await send(`/drafts/${draft}/revisions`)
+    const projectB = await (await requestAs('token-b', '/projects', 'POST', { name: 'Bob only' })).json() as any
+    const songB = await (await requestAs('token-b', '/songs', 'POST', { project_id: projectB.id })).json() as any
+    for (const [path, method, data] of [
+      [`/projects/${song.project_id}`, 'PATCH', { name: 'Stolen' }],
+      [`/projects/${song.project_id}`, 'DELETE', undefined],
+      [`/songs/${song.id}`, 'GET', undefined],
+      [`/songs/${song.id}`, 'DELETE', undefined],
+      [`/songs/${songB.id}`, 'PATCH', { project_id: song.project_id }],
+      [`/songs/${songB.id}/drafts`, 'POST', { copy_from: draft }],
+      [`/drafts/${draft}`, 'GET', undefined],
+      [`/drafts/${draft}`, 'PUT', { content: 'Stolen' }],
+      [`/drafts/${second.id}`, 'DELETE', undefined],
+      [`/drafts/${draft}/revisions`, 'GET', undefined],
+      [`/drafts/${songB.drafts[0].id}/revisions/${revisions[0].id}/restore`, 'POST', undefined],
+      [`/drafts/${draft}/scaffold`, 'POST', undefined],
+      [`/drafts/${draft}/rhymes`, 'PUT', { align_key: 'verse#1/0', group: 'X', type: 'slant' }],
+      [`/drafts/${draft}/analysis`, 'GET', undefined],
+      ['/analysis/analyze', 'POST', { draft_id: draft, content: 'Stolen' }],
+      ['/analysis/compare', 'POST', { draft_id: second.id }],
+    ] as const) expect((await requestAs('token-b', path, method, data)).status, path).toBe(404)
+    const projectsB = await (await requestAs('token-b', '/projects')).json() as any[]
+    expect(projectsB.map(p => p.id)).toEqual([projectB.id])
+    expect(await (await requestAs('token-b', '/songs?q=Test')).json()).toEqual([])
+    await expect(commit({ draft_id: draft }, bob)).rejects.toThrow(/Draft not found/)
+    await expect(commit({ draft_id: draft }, unconfirmed)).rejects.toThrow(/confirmed account/)
+    await expect(commit({ draft_id: second.id, expected_content: second.content, scaffold_id: songB.drafts[0].id, scaffold_content: songB.drafts[0].content }, alice)).rejects.toThrow(/scaffold changed/)
+    await expect(asRole('authenticated', alice, () => database.query('update songcraft.projects set owner_id=$1 where id=$2', [bob, song.project_id]))).rejects.toThrow(/permission denied/)
+    await expect(asRole('authenticated', bob, () => database.query("insert into songcraft.songs(project_id,title,created_at,updated_at) values($1,'Stolen',now(),now())", [song.project_id]))).rejects.toThrow(/row-level security/)
+    expect((await send(`/drafts/${draft}`)).content).toBe('[Verse 1]\n')
+  })
+
+  test('unowned shared content stays private and signup creates trimmed profiles', async () => {
+    const result = await database.query<{ id: number }>("insert into songcraft.projects(name,color,sort,created_at) values('Legacy','#ffffff',0,now()) returning id")
+    const legacy = result.rows[0].id
+    expect((await request(`/projects/${legacy}`, 'PATCH', { name: 'Take ownership' })).status).toBe(404)
+    expect((await database.query<{ owner_id: string | null }>('select owner_id from songcraft.projects where id=$1', [legacy])).rows[0].owner_id).toBeNull()
+    const me = await send('/me')
+    expect(me.profile).toMatchObject({ first_name: 'Test', last_name: 'Writer' })
+    await expect(database.query('insert into auth.users(id,raw_user_meta_data) values($1,$2)', ['44444444-4444-4444-8444-444444444444', JSON.stringify({ first_name: '  ' })])).rejects.toThrow(/First and last name/)
   })
 })
 
-test('missing secret and invalid requests do not call Supabase', async () => {
-  const fetcher: typeof fetch = async () => { throw new Error('must not call') }
-  const missing = await handleApi(new Request('https://example.test/api/projects'), { SUPABASE_URL: env.SUPABASE_URL }, fetcher)
-  expect(missing.status).toBe(503)
-  expect(await missing.text()).not.toContain(env.SUPABASE_SECRET_KEY!)
+test('anonymous, invalid and unconfirmed sessions fail before database access', async () => {
+  for (const [token, status] of [[null, 401], ['invalid-token', 401], ['token-unconfirmed', 403]] as const) {
+    const before = calls.length
+    expect((await requestAs(token, '/projects')).status).toBe(status)
+    expect(calls).toHaveLength(before)
+  }
   expect((await request('/songs', 'POST', { project_id: 'not an id' })).status).toBe(422)
 })
 
-test('default outgoing fetch preserves the Workers global receiver', async () => {
-  vi.stubGlobal('fetch', function (this: unknown) {
-    expect(this).toBe(globalThis)
-    return Promise.resolve(Response.json({ ok: true }))
-  })
-  try {
-    const result = await handleApi(new Request('https://example.test/api/ready'), env)
-    expect(result.status).toBe(200)
-    expect(await result.json()).toEqual({ ok: true })
-  } finally {
-    vi.unstubAllGlobals()
+test('public configuration never exposes a secret and missing configuration fails closed', async () => {
+  const result = await requestAs(null, '/auth/config')
+  expect(await result.json()).toEqual({ url: env.SUPABASE_URL, publishableKey: env.SUPABASE_PUBLISHABLE_KEY })
+  for (const key of [undefined, env.SUPABASE_SECRET_KEY, 'eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.test']) {
+    const response = await handleApi(new Request('https://example.test/api/auth/config'), { ...env, SUPABASE_PUBLISHABLE_KEY: key }, fetcher)
+    expect(response.status).toBe(503)
+    expect(await response.text()).not.toContain(env.SUPABASE_SECRET_KEY!)
   }
 })
 
-test('legacy service_role keys authenticate with a bearer token', async () => {
+test('default outgoing fetch preserves the Workers global receiver', async () => {
+  vi.stubGlobal('fetch', function (this: unknown, input: RequestInfo | URL) {
+    expect(this).toBe(globalThis)
+    return Promise.resolve(Response.json(String(input).endsWith('/auth/v1/user') ? { id: alice, email: 'alice@example.test', email_confirmed_at: '2026-10-21' } : { ok: true }))
+  })
+  try {
+    const result = await handleApi(new Request('https://example.test/api/ready', { headers: { Authorization: 'Bearer token-a' } }), env)
+    expect(result.status).toBe(200)
+    expect(await result.json()).toEqual({ ok: true })
+  } finally { vi.unstubAllGlobals() }
+})
+
+test('legacy service_role keys authenticate analysis writes with a bearer token', async () => {
   const legacyKey = 'eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.test-signature'
-  const result = await handleApi(new Request('https://example.test/api/ready'), { ...env, SUPABASE_SECRET_KEY: legacyKey }, async (_input, init) => {
+  const result = await rpc({ ...env, SUPABASE_SECRET_KEY: legacyKey }, 'analysis.commit', {}, 'token-a', async (_input, init) => {
     const headers = init?.headers as Record<string, string>
     expect(headers.apikey).toBe(legacyKey)
     expect(headers.Authorization).toBe(`Bearer ${legacyKey}`)
+    expect(JSON.parse(String(init?.body)).actor_user_id).toBe(alice)
     return Response.json({ ok: true })
-  })
-  expect(result.status).toBe(200)
+  }, alice)
+  expect(result).toEqual({ ok: true })
 })
 
 test('permission errors explain the required key without disclosing it', async () => {
-  const result = await handleApi(new Request('https://example.test/api/ready'), env, async () => Response.json({ code: '42501' }, { status: 401 }))
-  expect(result.status).toBe(503)
-  const text = await result.text()
-  expect(text).toContain('Supabase denied server access')
-  expect(text).not.toContain(env.SUPABASE_SECRET_KEY!)
+  await expect(rpc(env, 'analysis.commit', {}, 'token-a', async () => Response.json({ code: '42501' }, { status: 401 }), alice)).rejects.toThrow(/Supabase denied server access/)
 })
+
+test('incremental migration preserves existing lyrics and matches fresh-install permissions', async () => {
+  const migrated = new PGlite()
+  try {
+    await migrated.exec(bootstrap)
+    const schema = readFileSync(new URL('../../docs/supabase-schema.sql', import.meta.url), 'utf8')
+    await migrated.exec(schema.slice(0, schema.indexOf('-- Hosted Supabase only.')) + 'COMMIT;')
+    await migrated.exec(`
+      insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data)
+        values('${alice}','alice@example.test',now(),'{"first_name":"  Ada  ","last_name":" Lovelace "}');
+      insert into songcraft.projects(name,color,sort,created_at) values('Old project','#ffffff',1,now());
+      insert into songcraft.songs(project_id,title,created_at,updated_at) values(1,'Old song',now(),now());
+      insert into songcraft.drafts(song_id,name,ordinal,content,is_scaffold,created_at,updated_at)
+        values(1,'Original',0,'Preserved lyric',true,now(),now());
+      insert into songcraft.revisions(draft_id,content,created_at) values(1,'Preserved revision',now());
+    `)
+    const directory = new URL('../../supabase/migrations/', import.meta.url)
+    const name = readdirSync(directory).find(name => name.endsWith('_email_login_private_workspaces.sql'))!
+    const migration = readFileSync(new URL(name, directory), 'utf8')
+    await migrated.exec(migration)
+    await migrated.exec(migration) // safe to reapply after an interrupted/manual setup
+    expect((await migrated.query('select owner_id from songcraft.projects')).rows).toEqual([{ owner_id: null }])
+    expect((await migrated.query('select content from songcraft.drafts')).rows).toEqual([{ content: 'Preserved lyric' }])
+    expect((await migrated.query('select content from songcraft.revisions')).rows).toEqual([{ content: 'Preserved revision' }])
+    await migrated.exec(`set role authenticated; select set_config('request.jwt.claim.sub','${alice}',false);`)
+    expect((await migrated.query<{ result: unknown }>("select public.songcraft_api('projects.list') as result")).rows[0].result).toEqual([])
+    expect((await migrated.query<{ result: unknown }>("select public.songcraft_api('profile.get') as result")).rows[0].result).toMatchObject({ first_name: 'Ada', last_name: 'Lovelace' })
+    expect((await migrated.query<{ result: { owner_id: string } }>(`select public.songcraft_api('projects.create','{"name":"New project"}') as result`)).rows[0].result.owner_id).toBe(alice)
+  } finally { await migrated.close() }
+}, 30_000)
 
 test('section-only and punctuation-only lines do not create scores', () => {
   expect(buildAnalysis({ draft: { id: 1, profiles: [], content: '[Chorus]\n...\nHello', is_scaffold: false, overrides: [] }, scaffold: null }).lines[0].position.line_number).toBe(2)

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
+import { useAuth } from '../auth/AuthContext'
 import { keys, useProjects, useSongs } from '../api/hooks'
 import { relativeTime } from '../lib/format'
 import { useDelete } from '../lib/useDelete'
@@ -24,6 +25,7 @@ import { useUI } from '../store'
 const PALETTE = ['#7cb4f0', '#9d9cf2', '#f08cc0', '#7fd18b', '#f4a868', '#8fd0f2', '#e8d070']
 
 export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
+  const { account, signOut } = useAuth()
   const qc = useQueryClient()
   const { projectId, songId, selectProject, openSong, set } = useUI()
   const { data: projects = [] } = useProjects()
@@ -251,10 +253,11 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
       </div>
 
       <div className="sidebar-foot">
+        <div className="account-name" title={account.email}>{account.profile ? `${account.profile.first_name} ${account.profile.last_name}` : account.email}</div>
         <button className="foot-btn" onClick={onOpenSettings}>
           <Settings size={18} strokeWidth={1.6} /> Settings
         </button>
-        <button className="foot-btn" disabled title="Accounts arrive in a later milestone">
+        <button className="foot-btn" onClick={() => void signOut()}>
           <LogOut size={18} strokeWidth={1.6} /> Log out
         </button>
       </div>

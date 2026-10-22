@@ -76,13 +76,107 @@ CREATE TABLE IF NOT EXISTS songcraft.rhyme_overrides (
 	group_label VARCHAR(8),
 	rhyme_type VARCHAR(20),
 	PRIMARY KEY (id),
-	FOREIGN KEY(draft_id) REFERENCES songcraft.drafts (id) ON DELETE CASCADE,
-	UNIQUE (draft_id, align_key)
+	UNIQUE (draft_id, align_key),
+	FOREIGN KEY(draft_id) REFERENCES songcraft.drafts (id) ON DELETE CASCADE
 );
 
 ALTER TABLE songcraft."rhyme_overrides" ENABLE ROW LEVEL SECURITY;
 
--- Server-only Data API. Invoker privileges; never callable with a browser key.
+-- Hosted Supabase only. Apply before supabase_rpc.sql, in the same transaction.
+-- The service-only commit uses invoker privileges to recheck confirmation.
+GRANT USAGE ON SCHEMA auth TO service_role;
+GRANT SELECT (id, email_confirmed_at, is_anonymous) ON auth.users TO service_role;
+
+CREATE TABLE IF NOT EXISTS songcraft.profiles (
+  id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  first_name text NOT NULL CHECK (char_length(first_name) BETWEEN 1 AND 100),
+  last_name text NOT NULL CHECK (char_length(last_name) BETWEEN 1 AND 100)
+);
+ALTER TABLE songcraft.profiles ENABLE ROW LEVEL SECURITY;
+
+-- No default during the backfill: shared projects deliberately stay unowned.
+ALTER TABLE songcraft.projects ADD COLUMN IF NOT EXISTS owner_id uuid
+  REFERENCES auth.users(id) ON DELETE CASCADE;
+CREATE INDEX IF NOT EXISTS projects_owner_idx ON songcraft.projects(owner_id, sort, id);
+
+-- A private, fixed-search-path lookup is the only privileged user lookup.
+-- Confirmation is checked from auth.users, never from user-editable metadata.
+CREATE OR REPLACE FUNCTION songcraft.verified_user()
+RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT id FROM auth.users
+  WHERE id = (SELECT auth.uid()) AND email_confirmed_at IS NOT NULL
+    AND NOT COALESCE(is_anonymous, false);
+$$;
+REVOKE ALL ON FUNCTION songcraft.verified_user() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION songcraft.verified_user() TO authenticated;
+ALTER TABLE songcraft.projects ALTER COLUMN owner_id SET DEFAULT songcraft.verified_user();
+
+CREATE OR REPLACE FUNCTION songcraft.create_profile()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  first_name text := btrim(NEW.raw_user_meta_data->>'first_name');
+  last_name text := btrim(NEW.raw_user_meta_data->>'last_name');
+BEGIN
+  IF first_name IS NULL OR char_length(first_name) NOT BETWEEN 1 AND 100
+    OR last_name IS NULL OR char_length(last_name) NOT BETWEEN 1 AND 100 THEN
+    RAISE EXCEPTION 'First and last name are required (at most 100 characters each).';
+  END IF;
+  INSERT INTO songcraft.profiles(id, first_name, last_name)
+    VALUES(NEW.id, first_name, last_name);
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION songcraft.create_profile() FROM PUBLIC, anon, authenticated, service_role;
+DROP TRIGGER IF EXISTS songcraft_create_profile ON auth.users;
+CREATE TRIGGER songcraft_create_profile AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION songcraft.create_profile();
+
+-- Existing Auth users with complete names receive profiles without inventing names.
+INSERT INTO songcraft.profiles(id, first_name, last_name)
+  SELECT id, btrim(raw_user_meta_data->>'first_name'), btrim(raw_user_meta_data->>'last_name')
+  FROM auth.users WHERE char_length(btrim(raw_user_meta_data->>'first_name')) BETWEEN 1 AND 100
+    AND char_length(btrim(raw_user_meta_data->>'last_name')) BETWEEN 1 AND 100
+  ON CONFLICT(id) DO NOTHING;
+
+DROP POLICY IF EXISTS own_profile ON songcraft.profiles;
+CREATE POLICY own_profile ON songcraft.profiles FOR SELECT TO authenticated
+  USING (id = (SELECT songcraft.verified_user()));
+DROP POLICY IF EXISTS own_projects ON songcraft.projects;
+CREATE POLICY own_projects ON songcraft.projects FOR ALL TO authenticated
+  USING (owner_id = (SELECT songcraft.verified_user()))
+  WITH CHECK (owner_id = (SELECT songcraft.verified_user()));
+DROP POLICY IF EXISTS own_songs ON songcraft.songs;
+CREATE POLICY own_songs ON songcraft.songs FOR ALL TO authenticated
+  USING (EXISTS (SELECT 1 FROM songcraft.projects p WHERE p.id = project_id))
+  WITH CHECK (EXISTS (SELECT 1 FROM songcraft.projects p WHERE p.id = project_id));
+DROP POLICY IF EXISTS own_drafts ON songcraft.drafts;
+CREATE POLICY own_drafts ON songcraft.drafts FOR ALL TO authenticated
+  USING (EXISTS (SELECT 1 FROM songcraft.songs s WHERE s.id = song_id))
+  WITH CHECK (EXISTS (SELECT 1 FROM songcraft.songs s WHERE s.id = song_id));
+DROP POLICY IF EXISTS own_revisions ON songcraft.revisions;
+CREATE POLICY own_revisions ON songcraft.revisions FOR ALL TO authenticated
+  USING (EXISTS (SELECT 1 FROM songcraft.drafts d WHERE d.id = draft_id))
+  WITH CHECK (EXISTS (SELECT 1 FROM songcraft.drafts d WHERE d.id = draft_id));
+DROP POLICY IF EXISTS own_rhymes ON songcraft.rhyme_overrides;
+CREATE POLICY own_rhymes ON songcraft.rhyme_overrides FOR ALL TO authenticated
+  USING (EXISTS (SELECT 1 FROM songcraft.drafts d WHERE d.id = draft_id))
+  WITH CHECK (EXISTS (SELECT 1 FROM songcraft.drafts d WHERE d.id = draft_id));
+DROP POLICY IF EXISTS own_analyses ON songcraft.line_analyses;
+CREATE POLICY own_analyses ON songcraft.line_analyses FOR SELECT TO authenticated
+  USING (EXISTS (SELECT 1 FROM songcraft.drafts d WHERE d.id = draft_id));
+
+REVOKE ALL ON ALL TABLES IN SCHEMA songcraft FROM anon, authenticated;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA songcraft FROM anon, authenticated;
+GRANT USAGE ON SCHEMA songcraft TO authenticated;
+GRANT SELECT ON ALL TABLES IN SCHEMA songcraft TO authenticated;
+GRANT INSERT(name, color, sort, created_at), UPDATE(name, color, sort), DELETE
+  ON songcraft.projects TO authenticated;
+GRANT INSERT, UPDATE, DELETE ON songcraft.songs, songcraft.drafts,
+  songcraft.revisions, songcraft.rhyme_overrides TO authenticated;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA songcraft TO authenticated;
+
+
+-- Ordinary operations run with the authenticated caller and Row Level Security.
 GRANT USAGE ON SCHEMA songcraft TO service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA songcraft TO service_role;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA songcraft TO service_role;
@@ -172,10 +266,15 @@ DECLARE
   t timestamp := timezone('utc', clock_timestamp());
   content text := COALESCE(data->>'content', '');
   ordinal integer;
-  scaffold songcraft.drafts%ROWTYPE;
   result jsonb;
 BEGIN
+  IF songcraft.verified_user() IS NULL THEN
+    RAISE EXCEPTION 'A confirmed account is required' USING ERRCODE = '42501';
+  END IF;
   CASE action
+  WHEN 'profile.get' THEN
+    SELECT to_jsonb(x) INTO result FROM songcraft.profiles x WHERE x.id = (SELECT auth.uid());
+    RETURN result;
   WHEN 'ready' THEN
     PERFORM 1 FROM songcraft.projects LIMIT 1;
     RETURN jsonb_build_object('ok', true);
@@ -287,23 +386,6 @@ BEGIN
     PERFORM songcraft.save_content(did, r.content);
     SELECT to_jsonb(x) INTO result FROM songcraft.drafts x WHERE x.id = did;
     RETURN result;
-  WHEN 'analysis.commit' THEN
-    IF d.content IS DISTINCT FROM data->>'expected_content' THEN
-      RAISE EXCEPTION 'This draft changed during analysis. Run analysis again.' USING ERRCODE = 'P0001';
-    END IF;
-    IF data->>'scaffold_id' IS NOT NULL THEN
-      SELECT * INTO scaffold FROM songcraft.drafts WHERE song_id = d.song_id AND is_scaffold FOR UPDATE;
-      IF NOT FOUND OR scaffold.id <> (data->>'scaffold_id')::integer OR scaffold.id = did
-         OR scaffold.content IS DISTINCT FROM data->>'scaffold_content' THEN
-        RAISE EXCEPTION 'The scaffold changed during analysis. Run comparison again.' USING ERRCODE = 'P0001';
-      END IF;
-    END IF;
-    IF data ? 'content' THEN PERFORM songcraft.save_content(did, content); END IF;
-    PERFORM songcraft.store_profiles(did, data->>'analyzer_version', data->'profiles', data->'live_hashes');
-    IF data->>'scaffold_id' IS NOT NULL THEN
-      PERFORM songcraft.store_profiles(scaffold.id, data->>'analyzer_version', data->'scaffold_profiles', data->'scaffold_live_hashes');
-    END IF;
-    RETURN songcraft.analysis_context(did);
   WHEN 'analysis.context' THEN RETURN songcraft.analysis_context(did);
   WHEN 'rhymes.set' THEN
     IF data->>'group' IS NULL AND data->>'type' IS NULL THEN
@@ -320,10 +402,58 @@ BEGIN
 END;
 $$;
 
+-- This endpoint is service-only. The Worker supplies the independently verified
+-- actor, never a user id from a request body. Ownership is rechecked under locks.
+CREATE OR REPLACE FUNCTION public.songcraft_commit_analysis(actor_user_id uuid, data jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+DECLARE
+  did integer := (data->>'draft_id')::integer;
+  d songcraft.drafts%ROWTYPE;
+  scaffold songcraft.drafts%ROWTYPE;
+  content text := COALESCE(data->>'content', '');
+BEGIN
+  IF actor_user_id IS NULL OR NOT EXISTS (
+    SELECT 1 FROM auth.users WHERE id = actor_user_id AND email_confirmed_at IS NOT NULL
+      AND NOT COALESCE(is_anonymous, false)
+  ) THEN
+    RAISE EXCEPTION 'A confirmed account is required' USING ERRCODE = '42501';
+  END IF;
+  PERFORM 1 FROM songcraft.songs s JOIN songcraft.projects p ON p.id = s.project_id
+    WHERE s.id = (SELECT song_id FROM songcraft.drafts WHERE id = did)
+      AND p.owner_id = actor_user_id FOR UPDATE OF p, s;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Draft not found' USING ERRCODE = 'P0002'; END IF;
+  SELECT * INTO d FROM songcraft.drafts WHERE id = did FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Draft not found' USING ERRCODE = 'P0002'; END IF;
+  IF d.content IS DISTINCT FROM data->>'expected_content' THEN
+    RAISE EXCEPTION 'This draft changed during analysis. Run analysis again.' USING ERRCODE = 'P0001';
+  END IF;
+  IF data->>'scaffold_id' IS NOT NULL THEN
+    SELECT * INTO scaffold FROM songcraft.drafts WHERE song_id = d.song_id AND is_scaffold FOR UPDATE;
+    IF NOT FOUND OR scaffold.id <> (data->>'scaffold_id')::integer OR scaffold.id = did
+       OR scaffold.content IS DISTINCT FROM data->>'scaffold_content' THEN
+      RAISE EXCEPTION 'The scaffold changed during analysis. Run comparison again.' USING ERRCODE = 'P0001';
+    END IF;
+  END IF;
+  IF data ? 'content' THEN PERFORM songcraft.save_content(did, content); END IF;
+  PERFORM songcraft.store_profiles(did, data->>'analyzer_version', data->'profiles', data->'live_hashes');
+  IF data->>'scaffold_id' IS NOT NULL THEN
+    PERFORM songcraft.store_profiles(scaffold.id, data->>'analyzer_version', data->'scaffold_profiles', data->'scaffold_live_hashes');
+  END IF;
+  RETURN songcraft.analysis_context(did);
+END;
+$$;
+
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA songcraft FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA songcraft TO service_role;
-REVOKE ALL ON FUNCTION public.songcraft_api(text, jsonb) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.songcraft_api(text, jsonb) TO service_role;
+GRANT EXECUTE ON FUNCTION songcraft.verified_user(), songcraft.song_detail(integer),
+  songcraft.draft_input(integer), songcraft.analysis_context(integer),
+  songcraft.save_content(integer, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION songcraft.song_detail(integer), songcraft.draft_input(integer),
+  songcraft.analysis_context(integer), songcraft.save_content(integer, text),
+  songcraft.store_profiles(integer, text, jsonb, jsonb) TO service_role;
+REVOKE ALL ON FUNCTION public.songcraft_api(text, jsonb) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.songcraft_api(text, jsonb) TO authenticated;
+REVOKE ALL ON FUNCTION public.songcraft_commit_analysis(uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.songcraft_commit_analysis(uuid, jsonb) TO service_role;
 NOTIFY pgrst, 'reload schema';
 
 

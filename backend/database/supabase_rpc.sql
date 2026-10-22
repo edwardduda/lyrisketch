@@ -1,4 +1,4 @@
--- Server-only Data API. Invoker privileges; never callable with a browser key.
+-- Ordinary operations run with the authenticated caller and Row Level Security.
 GRANT USAGE ON SCHEMA songcraft TO service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA songcraft TO service_role;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA songcraft TO service_role;
@@ -88,10 +88,15 @@ DECLARE
   t timestamp := timezone('utc', clock_timestamp());
   content text := COALESCE(data->>'content', '');
   ordinal integer;
-  scaffold songcraft.drafts%ROWTYPE;
   result jsonb;
 BEGIN
+  IF songcraft.verified_user() IS NULL THEN
+    RAISE EXCEPTION 'A confirmed account is required' USING ERRCODE = '42501';
+  END IF;
   CASE action
+  WHEN 'profile.get' THEN
+    SELECT to_jsonb(x) INTO result FROM songcraft.profiles x WHERE x.id = (SELECT auth.uid());
+    RETURN result;
   WHEN 'ready' THEN
     PERFORM 1 FROM songcraft.projects LIMIT 1;
     RETURN jsonb_build_object('ok', true);
@@ -203,23 +208,6 @@ BEGIN
     PERFORM songcraft.save_content(did, r.content);
     SELECT to_jsonb(x) INTO result FROM songcraft.drafts x WHERE x.id = did;
     RETURN result;
-  WHEN 'analysis.commit' THEN
-    IF d.content IS DISTINCT FROM data->>'expected_content' THEN
-      RAISE EXCEPTION 'This draft changed during analysis. Run analysis again.' USING ERRCODE = 'P0001';
-    END IF;
-    IF data->>'scaffold_id' IS NOT NULL THEN
-      SELECT * INTO scaffold FROM songcraft.drafts WHERE song_id = d.song_id AND is_scaffold FOR UPDATE;
-      IF NOT FOUND OR scaffold.id <> (data->>'scaffold_id')::integer OR scaffold.id = did
-         OR scaffold.content IS DISTINCT FROM data->>'scaffold_content' THEN
-        RAISE EXCEPTION 'The scaffold changed during analysis. Run comparison again.' USING ERRCODE = 'P0001';
-      END IF;
-    END IF;
-    IF data ? 'content' THEN PERFORM songcraft.save_content(did, content); END IF;
-    PERFORM songcraft.store_profiles(did, data->>'analyzer_version', data->'profiles', data->'live_hashes');
-    IF data->>'scaffold_id' IS NOT NULL THEN
-      PERFORM songcraft.store_profiles(scaffold.id, data->>'analyzer_version', data->'scaffold_profiles', data->'scaffold_live_hashes');
-    END IF;
-    RETURN songcraft.analysis_context(did);
   WHEN 'analysis.context' THEN RETURN songcraft.analysis_context(did);
   WHEN 'rhymes.set' THEN
     IF data->>'group' IS NULL AND data->>'type' IS NULL THEN
@@ -236,8 +224,56 @@ BEGIN
 END;
 $$;
 
+-- This endpoint is service-only. The Worker supplies the independently verified
+-- actor, never a user id from a request body. Ownership is rechecked under locks.
+CREATE OR REPLACE FUNCTION public.songcraft_commit_analysis(actor_user_id uuid, data jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+DECLARE
+  did integer := (data->>'draft_id')::integer;
+  d songcraft.drafts%ROWTYPE;
+  scaffold songcraft.drafts%ROWTYPE;
+  content text := COALESCE(data->>'content', '');
+BEGIN
+  IF actor_user_id IS NULL OR NOT EXISTS (
+    SELECT 1 FROM auth.users WHERE id = actor_user_id AND email_confirmed_at IS NOT NULL
+      AND NOT COALESCE(is_anonymous, false)
+  ) THEN
+    RAISE EXCEPTION 'A confirmed account is required' USING ERRCODE = '42501';
+  END IF;
+  PERFORM 1 FROM songcraft.songs s JOIN songcraft.projects p ON p.id = s.project_id
+    WHERE s.id = (SELECT song_id FROM songcraft.drafts WHERE id = did)
+      AND p.owner_id = actor_user_id FOR UPDATE OF p, s;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Draft not found' USING ERRCODE = 'P0002'; END IF;
+  SELECT * INTO d FROM songcraft.drafts WHERE id = did FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Draft not found' USING ERRCODE = 'P0002'; END IF;
+  IF d.content IS DISTINCT FROM data->>'expected_content' THEN
+    RAISE EXCEPTION 'This draft changed during analysis. Run analysis again.' USING ERRCODE = 'P0001';
+  END IF;
+  IF data->>'scaffold_id' IS NOT NULL THEN
+    SELECT * INTO scaffold FROM songcraft.drafts WHERE song_id = d.song_id AND is_scaffold FOR UPDATE;
+    IF NOT FOUND OR scaffold.id <> (data->>'scaffold_id')::integer OR scaffold.id = did
+       OR scaffold.content IS DISTINCT FROM data->>'scaffold_content' THEN
+      RAISE EXCEPTION 'The scaffold changed during analysis. Run comparison again.' USING ERRCODE = 'P0001';
+    END IF;
+  END IF;
+  IF data ? 'content' THEN PERFORM songcraft.save_content(did, content); END IF;
+  PERFORM songcraft.store_profiles(did, data->>'analyzer_version', data->'profiles', data->'live_hashes');
+  IF data->>'scaffold_id' IS NOT NULL THEN
+    PERFORM songcraft.store_profiles(scaffold.id, data->>'analyzer_version', data->'scaffold_profiles', data->'scaffold_live_hashes');
+  END IF;
+  RETURN songcraft.analysis_context(did);
+END;
+$$;
+
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA songcraft FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA songcraft TO service_role;
-REVOKE ALL ON FUNCTION public.songcraft_api(text, jsonb) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.songcraft_api(text, jsonb) TO service_role;
+GRANT EXECUTE ON FUNCTION songcraft.verified_user(), songcraft.song_detail(integer),
+  songcraft.draft_input(integer), songcraft.analysis_context(integer),
+  songcraft.save_content(integer, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION songcraft.song_detail(integer), songcraft.draft_input(integer),
+  songcraft.analysis_context(integer), songcraft.save_content(integer, text),
+  songcraft.store_profiles(integer, text, jsonb, jsonb) TO service_role;
+REVOKE ALL ON FUNCTION public.songcraft_api(text, jsonb) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.songcraft_api(text, jsonb) TO authenticated;
+REVOKE ALL ON FUNCTION public.songcraft_commit_analysis(uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.songcraft_commit_analysis(uuid, jsonb) TO service_role;
 NOTIFY pgrst, 'reload schema';

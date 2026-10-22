@@ -11,14 +11,17 @@ the deployment. The React frontend and `/api` routes share the same origin.
    run this current file again to add the API functions. Existing tables and data
    are preserved. This file initializes the schema; it does not migrate changed
    table definitions in an existing database.
-2. Open the project's **Settings → API Keys** and copy a secret key (`sb_secret_…`).
+2. Follow [authentication.md](authentication.md) to configure email confirmation,
+   password requirements, redirect URLs, and the browser publishable key. Open the
+   project's **Settings → API Keys** and copy a secret key (`sb_secret_…`).
    A legacy `service_role` key also works. A browser publishable/anon key cannot
-   call these server-only functions.
+   write the server-only analysis cache.
 3. In Cloudflare, open **Workers & Pages → lyrisketch → Settings → Variables and
    Secrets**. Add an encrypted secret named `SUPABASE_SECRET_KEY`. Paste the key
    directly into that form, never into a source file or chat.
-4. Deploy the Worker. `/api/ready` should return `{"ok":true}`. `/api/health` only
-   reports Worker availability and whether a key is configured.
+4. After deployment approval, deploy the Worker. `/api/ready` should return
+   `{"ok":true}` with a confirmed user's bearer token; without one it returns 401.
+   `/api/health` remains public and reports Worker availability.
 
 The project URL is already configured in `wrangler.jsonc`. You do not need a
 database password, connection string, or Hyperdrive configuration.
@@ -27,18 +30,19 @@ database password, connection string, or Hyperdrive configuration.
 
 Tables live in a private `songcraft` schema with Row Level Security enabled.
 `public.songcraft_api` exposes the application's operations over the Data API.
-It uses invoker privileges and can only be executed with the server role. Public
-and signed-in browser roles have no execute permission. Frontend code never
-receives the server key.
+It uses invoker privileges with the signed-in user's JWT and ownership policies.
+The old unrestricted service-role application RPC is revoked. Analysis writes use
+a separate service-only RPC that checks the verified user's ownership before
+committing. Frontend code never receives the server key.
 
 Multi-record operations run inside a single database function call: creating a
 song creates its scaffold and initial revision atomically; autosave coalesces
 revisions; scaffold changes and deletes retain their guards. Foreign keys cascade
 related deletions. The SQL source is `backend/database/supabase_rpc.sql`.
 
-This is currently a shared workspace without user accounts. Use Cloudflare Access
-to restrict the site before storing private lyrics. Per-user Supabase Auth and
-ownership policies can be added separately.
+Each confirmed account has a private workspace. Existing shared content stays
+unowned and private until explicitly assigned by an administrator. See
+[authentication.md](authentication.md) for the coordinated migration/cutover steps.
 
 ## Analysis
 
@@ -61,12 +65,12 @@ reads stored results. Changed lines, unknown analyzer versions and unmatched
 scaffold lines remain unscored. Compare expands a selection to its sections and
 analyzes corresponding scaffold sections so rhyme partners have profiles.
 
-**Existing deployments:** run the updated `backend/database/supabase_rpc.sql` in
-the project's SQL editor inside `BEGIN;` / `COMMIT;` before deploying the Worker.
-This adds profile persistence and snapshot checks without changing table data or
-browser permissions. The complete `docs/supabase-schema.sql` also includes this
-update for a fresh install. If a draft or scaffold changes while analysis is
-running, its commit returns 409; rerun analysis on the latest text.
+**Existing deployments:** use the incremental authentication migration linked in
+[authentication.md](authentication.md), which installs ownership, RLS, profile
+creation, and the revised RPCs atomically. Do not apply the RPC file alone to an
+old shared-workspace schema. The complete `docs/supabase-schema.sql` includes these
+changes for a fresh install. If a draft or scaffold changes during analysis, its
+commit returns 409; rerun analysis on the latest text.
 
 Analysis accepts up to 500 lyric lines and 4,000 words per draft, 150 words / 2,000 characters
 and 256 syllables per line. Requests beyond these limits return 422 without saving
@@ -77,7 +81,7 @@ submitted content or partial results. Limits bound rhyme and alignment work.
 ```bash
 npm --prefix frontend ci
 cp .dev.vars.example .dev.vars
-# Fill in SUPABASE_SECRET_KEY privately in .dev.vars.
+# Fill in SUPABASE_SECRET_KEY and SUPABASE_PUBLISHABLE_KEY privately in .dev.vars.
 npm --prefix frontend run build
 npm --prefix frontend run dev:api
 ```
