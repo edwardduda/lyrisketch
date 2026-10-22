@@ -150,14 +150,14 @@ describe('analysis feedback', () => {
     expect(wordScores(compared, 'meter')).toEqual([1, 0.5])
   })
 
-  it('shows a missing-comparison message rather than a substitute fit score', () => {
+  it('shows the line meter in the inspector independently of scaffold comparisons', () => {
     const html = renderToStaticMarkup(createElement(Inspector, {
-      line: a, status: 'fresh', anyAnalyzed: true, lens: 'scaffold',
+      line: compared, status: 'fresh',
     }))
-    expect(html).toContain('Not compared to scaffold')
-    expect(html).not.toContain('Meter fit')
-    expect(html).not.toContain('meter-track')
-    expect(html).not.toContain('% fit')
+    expect(html).not.toContain('scaffold')
+    expect(html).not.toContain('bright moon')
+    expect(html).toContain('Meter fit')
+    expect(html).toContain('90% fit')
   })
 
   it('hides the old profile and comparison after a lyric is edited', () => {
@@ -165,11 +165,11 @@ describe('analysis feedback', () => {
     const client = new QueryClient()
     const html = renderToStaticMarkup(createElement(QueryClientProvider, { client },
       createElement(Inspector, {
-        line: match.line, status: match.status, anyAnalyzed: true, lens: 'scaffold',
+        line: currentLine(lyricPositions('[Verse]\nnight skies')[0], [ { status: 'none' }, match ]), status: match.status,
       }),
     ))
     expect(html).toContain('This line changed since it was analyzed')
-    expect(html).toContain('Analyze whole song')
+    expect(html).toContain('Analyze this line')
     expect(html).not.toContain('night sky')
     expect(html).not.toContain('bright moon')
     expect(html).not.toContain('meter-track')

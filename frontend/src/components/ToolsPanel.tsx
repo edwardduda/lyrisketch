@@ -12,7 +12,6 @@ import { api } from '../api/client'
 import { keys, useAnalysis, useSong } from '../api/hooks'
 import type { AnalyzedLine, Draft, LineComparison } from '../api/types'
 import { band, groupHue, RHYME_LABELS, stressedWord } from '../lib/format'
-import { scoreSource } from '../lib/lyrics'
 import { useAnalysisActions, type Mode, type Scope } from '../lib/useAnalysisActions'
 import { useSettings, type Lens } from '../settings'
 import { editorBridge, openRhymeEditor, useUI } from '../store'
@@ -132,11 +131,10 @@ function Meter({ value, label }: { value: number; label: string }) {
   )
 }
 
-function ComparisonView({ c, paired = false }: { c: LineComparison; paired?: boolean }) {
+function ComparisonView({ c }: { c: LineComparison }) {
   return (
     <div className="inspector-block">
       <div className="block-label">Fit to scaffold</div>
-      {!paired && <p className="ref-text">“{c.reference_text}”</p>}
       <Meter value={c.line_score} label="Overall" />
       {Object.entries(c.components).map(([k, v]) => (
         <Meter key={k} value={v} label={k === 'pos' ? 'Grammar' : k[0].toUpperCase() + k.slice(1)} />
@@ -155,56 +153,38 @@ function ComparisonView({ c, paired = false }: { c: LineComparison; paired?: boo
 export function Inspector({
   line,
   status,
-  anyAnalyzed,
-  lens,
-  paired = false,
 }: {
   line?: AnalyzedLine
   status: string
-  anyAnalyzed: boolean
-  lens: Lens
-  paired?: boolean
 }) {
   if (status === 'stale' || !line?.profile)
     return (
       <>
+        {line && <div className="inspector"><p className="inspect-text">{line.text}</p></div>}
         <p className="tool-hint">
           {status === 'stale'
             ? 'This line changed since it was analyzed. Analyze it again to refresh.'
-            : paired
-              ? 'Analyze this line to see its syllables, stress and rhyme.'
-            : anyAnalyzed
-              ? 'Hover or click an analyzed line to inspect its syllables, stress and rhyme.'
-              : 'Nothing is analyzed yet. Analyze the song, then hover any line to inspect it.'}
+            : 'Analyze this line to see its syllables, stress and rhyme.'}
         </p>
-        {paired ? <AnalyzeSongButton label="Analyze this line" lineNumber={line?.position.line_number} />
-          : (status === 'stale' || !anyAnalyzed) && <AnalyzeSongButton />}
+        <AnalyzeSongButton label={line ? 'Analyze this line' : 'Analyze whole song'} lineNumber={line?.position.line_number} />
       </>
     )
   const p = line.profile
   const [lo, hi] = p.syllable_range
-  const source = scoreSource(line, lens)
   return (
     <div className="inspector">
-      {!paired && <p className="inspect-text">{line.text}</p>}
-      {source === null && (
-        <p className="tool-hint" role="status">
-          Not compared to scaffold. Use Compare to scaffold to check matching lines.
-        </p>
-      )}
+      <p className="inspect-text">{line.text}</p>
       <div className="stat-grid">
-        {!paired && <div>
+        <div>
           <span className="stat-value">{p.syllable_count}</span>
           <span className="stat-label">syllables{lo !== hi ? ` (${lo}–${hi})` : ''}</span>
-        </div>}
-        {!paired && source !== null && (
-          <div>
-            <span className="stat-value cap">{p.meter.name}</span>
-            <span className="stat-label">
-              {p.meter.feet} feet · {Math.round(p.meter.fit * 100)}% fit
-            </span>
-          </div>
-        )}
+        </div>
+        <div>
+          <span className="stat-value cap">{p.meter.name}</span>
+          <span className="stat-label">
+            {p.meter.feet} feet · {Math.round(p.meter.fit * 100)}% fit
+          </span>
+        </div>
         {line.rhyme?.group && (
           <div>
             <span className="stat-value rhyme-stat">
@@ -228,9 +208,8 @@ export function Inspector({
           </div>
         )}
       </div>
-      {line.comparison && (paired || source === 'scaffold') && <ComparisonView c={line.comparison} paired={paired} />}
-      {!paired && <code className="pattern">{p.pattern}</code>}
-      <details className="word-details" open={paired ? undefined : true}>
+      <code className="pattern">{p.pattern}</code>
+      <details className="word-details" open>
       <summary>Word breakdown <span>{p.words.length} words</span></summary>
       <table className="word-table">
         <tbody>
@@ -246,9 +225,7 @@ export function Inspector({
         </tbody>
       </table>
       </details>
-      {source === 'meter' && (!paired || !line.comparison) ? (
-        <Meter value={p.meter.fit} label="Meter fit" />
-      ) : null}
+      <Meter value={p.meter.fit} label="Meter fit" />
     </div>
   )
 }
@@ -297,8 +274,8 @@ export function ToolsPanel({ draft, open, setOpen }: Props) {
         ) : (
           <>
             <p className="tool-hint">Check how your lyrics fit the scaffold, one matching line at a time.</p>
-            {draft && <LineFocus draft={draft} analysis={analysis}>{(line) => <>
-              {line.comparison ? <ComparisonView c={line.comparison} paired />
+            {draft && <LineFocus draft={draft} analysis={analysis} compare>{(line) => <>
+              {line.comparison ? <ComparisonView c={line.comparison} />
                 : <p className="tool-hint">Run a comparison to see fit scores for the current lyrics.</p>}
               <ScopeButtons mode="compare" lineNumber={line.position.line_number} disabled={!analysis?.has_scaffold} />
             </>}</LineFocus>}
@@ -342,13 +319,10 @@ export function ToolsPanel({ draft, open, setOpen }: Props) {
       </Tool>
 
       <Tool id="inspector" icon={<SlidersHorizontal size={18} />} title="Line inspector" open={open === 'inspector'}>
-        {draft ? <LineFocus draft={draft} analysis={analysis}>{(line, status) => <>
-          <Inspector line={line} status={status} anyAnalyzed={anyAnalyzed} lens={lens} paired />
-          {!draft.is_scaffold && analysis?.has_scaffold && <div className="line-actions">
-            <span className="field-label">Compare to scaffold</span>
-            <ScopeButtons mode="compare" lineNumber={line.position.line_number} />
-          </div>}
-        </>}</LineFocus> : <p className="tool-hint">Open a draft to inspect its lines.</p>}
+        <p className="tool-hint">Explore this line’s syllables, stress, meter, pronunciation and rhyme.</p>
+        {draft ? <LineFocus draft={draft} analysis={analysis}>{(line, status) =>
+          <Inspector line={line} status={status} />
+        }</LineFocus> : <p className="tool-hint">Open a draft to inspect its lines.</p>}
       </Tool>
 
       <Tool id="settings" icon={<Settings2 size={18} />} title="Display" open={open === 'settings'}>

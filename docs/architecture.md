@@ -82,8 +82,13 @@ weaker fits stand out and better fits fade). Hovering anywhere on the line switc
 (bands: ≥ 0.8, ≥ 0.55; mirrored in `config.py` and `frontend/src/lib/format.ts`). Rhyme chips
 sit after the line with a negative right margin, so centered text stays centered.
 In explicit scaffold mode, lines without a comparison retain rhyme chips but have no fit
-underline; the inspector says "Not compared to scaffold". Stale lines show a refresh
-message instead of their old profile and scores.
+underline. Stale lines show a refresh message instead of their old profile and scores.
+
+The line inspector shows only the current lyric's syllables, stress, meter, pronunciation,
+word breakdown and editable rhyme group. Its meter details are independent of the underline
+display setting. Compare owns scaffold pairing, fit scores, explanations and comparison
+actions for a line, section or song. Both tools share cursor tracking, pinning and lyric-line
+navigation, but only Compare loads the scaffold text and analysis.
 
 ## Evaluation
 

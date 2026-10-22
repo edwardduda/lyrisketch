@@ -11,14 +11,15 @@ function syllables(line: AnalyzedLine | undefined) {
   return lo === hi ? String(lo) : `${lo}–${hi}`
 }
 
-/** Keep the actual texts and their analysis in the same rows, even before comparison runs. */
-export function LineFocus({ draft, analysis, children }: {
+/** Shared line navigation; scaffold data and paired metrics belong only to Compare. */
+export function LineFocus({ draft, analysis, compare = false, children }: {
   draft: Draft
   analysis: DraftAnalysis | undefined
+  compare?: boolean
   children: (line: AnalyzedLine, status: string) => ReactNode
 }) {
   const { inspectedLine, inspectorPinned, previewRevision, set } = useUI()
-  const { data: song } = useSong(draft.song_id)
+  const { data: song } = useSong(compare ? draft.song_id : null)
   const scaffoldId = !draft.is_scaffold ? song?.drafts.find(d => d.is_scaffold)?.id ?? null : null
   const scaffoldQuery = useDraft(scaffoldId)
   const scaffoldAnalysis = useAnalysis(scaffoldId)
@@ -29,7 +30,7 @@ export function LineFocus({ draft, analysis, children }: {
   const entry = entries[index]
   const matches = matchLines(text.split('\n'), analysis)
 
-  if (previewRevision) return <p className="tool-hint">Return to the current draft to inspect or compare its lines.</p>
+  if (previewRevision) return <p className="tool-hint">Return to the current draft to {compare ? 'compare' : 'inspect'} its lines.</p>
   if (!entry) return <p className="tool-hint">Write a lyric line to start inspecting. Section headers and blank lines are skipped.</p>
 
   const line = currentLine(entry, matches)
@@ -68,25 +69,29 @@ export function LineFocus({ draft, analysis, children }: {
         {inspectorPinned ? <PinOff size={16} /> : <Pin size={16} />}
       </button>
     </div>
-    <p className="focus-hint">{inspectorPinned ? 'Pinned. Use the arrows to compare another line.' : 'Follows your cursor or hover. Pin to keep this pair in view.'}</p>
-    <div className="line-pair">
-      <table className={`line-pair-table${paired ? '' : ' single'}`} aria-label="Draft and scaffold line comparison">
-        <thead><tr>
-          <th scope="col"><span className="pair-label">Selected draft</span><span>{draft.name}</span></th>
-          {paired && <th scope="col"><span className="pair-label">Scaffold</span><span>{scaffoldQuery.data?.name ?? 'Loading…'}</span></th>}
-        </tr></thead>
-        <tbody>
-          <tr className="pair-text"><td>{line.text}</td>{paired && <td>{reference?.text ?? (scaffoldQuery.isPending ? 'Loading scaffold…' : scaffoldQuery.isError ? 'Could not load scaffold.' : 'No matching line in this section.')}</td>}</tr>
-          {rows.map(([label, value, ref]) => <tr key={label} className={label === 'Stress' ? 'pair-stress' : undefined}>
-            <td><span className="pair-label">{label}</span><span>{value}</span></td>
-            {paired && <td><span className="pair-label">{label}</span><span>{ref}</span></td>}
-          </tr>)}
-        </tbody>
-      </table>
-    </div>
-    {scaffoldQuery.isError && <p className="tool-error">Scaffold unavailable. <button className="text-btn" onClick={() => scaffoldQuery.refetch()}>Retry</button></p>}
-    {!draft.is_scaffold && song && scaffoldId == null && <p className="tool-hint">Choose a scaffold from the draft menu to compare matching lines.</p>}
-    {paired && reference && <p className="focus-hint">Matched by section name, occurrence and lyric position.</p>}
+    <p className="focus-hint">{inspectorPinned
+      ? `Pinned. Use the arrows to ${compare ? 'compare' : 'inspect'} another line.`
+      : `Follows your cursor or hover. Pin to keep this ${compare ? 'pair' : 'line'} in view.`}</p>
+    {compare && <>
+      <div className="line-pair">
+        <table className={`line-pair-table${paired ? '' : ' single'}`} aria-label="Draft and scaffold line comparison">
+          <thead><tr>
+            <th scope="col"><span className="pair-label">Selected draft</span><span>{draft.name}</span></th>
+            {paired && <th scope="col"><span className="pair-label">Scaffold</span><span>{scaffoldQuery.data?.name ?? 'Loading…'}</span></th>}
+          </tr></thead>
+          <tbody>
+            <tr className="pair-text"><td>{line.text}</td>{paired && <td>{reference?.text ?? (scaffoldQuery.isPending ? 'Loading scaffold…' : scaffoldQuery.isError ? 'Could not load scaffold.' : 'No matching line in this section.')}</td>}</tr>
+            {rows.map(([label, value, ref]) => <tr key={label} className={label === 'Stress' ? 'pair-stress' : undefined}>
+              <td><span className="pair-label">{label}</span><span>{value}</span></td>
+              {paired && <td><span className="pair-label">{label}</span><span>{ref}</span></td>}
+            </tr>)}
+          </tbody>
+        </table>
+      </div>
+      {scaffoldQuery.isError && <p className="tool-error">Scaffold unavailable. <button className="text-btn" onClick={() => scaffoldQuery.refetch()}>Retry</button></p>}
+      {!draft.is_scaffold && song && scaffoldId == null && <p className="tool-hint">Choose a scaffold from the draft menu to compare matching lines.</p>}
+      {paired && reference && <p className="focus-hint">Matched by section name, occurrence and lyric position.</p>}
+    </>}
     {children(line, status)}
   </>
 }
