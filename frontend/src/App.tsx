@@ -112,7 +112,7 @@ export default function App() {
   const { data: songs = [] } = useSongs(projectId, '')
   const { data: song } = useSong(songId)
   const { data: draft } = useDraft(draftId)
-  const [openTool, setOpenTool] = useState<ToolId>('analyze')
+  const [openTool, setOpenTool] = useState<ToolId | null>('analyze')
   const [epoch, setEpoch] = useState(0)
   const [settingsOpen, setSettingsOpen] = useState(false)
   useEffect(() => applySettings(), [])
