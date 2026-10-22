@@ -6,8 +6,6 @@ import itertools
 import json
 import math
 import os
-import socket
-import subprocess
 import sys
 import tempfile
 import threading
@@ -21,70 +19,40 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_URL = "http://100.94.241.111:8888/v1"
+DEFAULT_ENV_FILES = (ROOT.parent / ".env", ROOT.parent / "ml" / ".env", ROOT / ".env")
 
 
 class APIError(Exception):
     """A request failed or the server returned an unexpected response."""
 
 
-@contextmanager
-def ssh_forward(host, remote_port):
-    """Own one SSH process and a free local port for this invocation only."""
-    if not host or host.startswith("-") or not 1 <= remote_port <= 65535:
-        raise ValueError("Supply a valid --ssh-host and --ssh-port (1–65535)")
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
-    print(f"Opening SSH forward through {host}…", file=sys.stderr, flush=True)
-    with tempfile.TemporaryFile(mode="w+t") as log:
-        process = subprocess.Popen(
-            [
-                "ssh",
-                "-N",
-                "-T",
-                "-o",
-                "BatchMode=yes",
-                "-o",
-                "ConnectTimeout=8",
-                "-o",
-                "ExitOnForwardFailure=yes",
-                "-o",
-                "ServerAliveInterval=15",
-                "-o",
-                "ServerAliveCountMax=2",
-                "-o",
-                "ControlPath=none",
-                "-L",
-                f"127.0.0.1:{port}:127.0.0.1:{remote_port}",
-                host,
-            ],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=log,
-        )
-        try:
-            deadline = time.monotonic() + 15
-            while True:
-                if process.poll() is not None or time.monotonic() >= deadline:
-                    log.seek(0)
-                    raise APIError(
-                        f"SSH forward to {host} did not start. {log.read().strip()}\n"
-                        f"Check that 'ssh {host}' works from this Mac."
-                    )
-                try:
-                    with socket.create_connection(("127.0.0.1", port), timeout=0.2):
-                        break
-                except OSError:
-                    time.sleep(0.1)
-            yield f"http://127.0.0.1:{port}/v1"
-        finally:
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=3)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
+def env_files():
+    override = os.environ.get("UNSLOTH_ENV_FILE", "").strip()
+    if override:
+        return (Path(override),)
+    return DEFAULT_ENV_FILES
+
+
+def load_dotenv(path=None):
+    """Load KEY=value lines without overriding variables already in the environment."""
+    paths = (Path(path),) if path is not None else env_files()
+    for candidate in paths:
+        if not candidate.is_file():
+            continue
+        for raw in candidate.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            name, value = line.split("=", 1)
+            name = name.removeprefix("export ").strip()
+            if not name:
+                continue
+            value = value.strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                value = value[1:-1]
+            os.environ.setdefault(name, value)
+        return candidate
+    return None
 
 
 @contextmanager
@@ -148,9 +116,7 @@ class Client:
             if exc.code in (401, 403):
                 hint = (
                     " The server requires authentication. Set UNSLOTH_API_KEY to a valid key, "
-                    "or use 'python prompt_tester/start.py' for keyless access through SSH. "
-                    "Keyless access must be enabled on the server; direct Tailscale access "
-                    "can still be rejected by its transport policy."
+                    "or enable keyless access on the Unsloth server."
                 )
             raise APIError(f"HTTP {exc.code}.{hint}\n{detail}") from exc
         except (URLError, TimeoutError, OSError) as exc:
@@ -289,10 +255,6 @@ def write_index(run_dir, records, planned):
 def parser():
     result = argparse.ArgumentParser(description=__doc__)
     result.add_argument("--base-url", default=os.getenv("UNSLOTH_BASE_URL", DEFAULT_URL))
-    result.add_argument("--ssh-host", help="Open a temporary SSH forward using this host/alias")
-    result.add_argument(
-        "--ssh-port", type=int, default=8888, help="Remote API port (default: 8888)"
-    )
     result.add_argument(
         "--model", default=os.getenv("UNSLOTH_MODEL"), help="Default: detect loaded model"
     )
@@ -326,7 +288,7 @@ def parser():
         default=15,
         help="Print waiting status every N seconds; 0 disables it (default: 15)",
     )
-    result.add_argument("--timeout", type=float, default=600, help="Socket timeout in seconds")
+    result.add_argument("--timeout", type=float, default=900, help="Socket timeout in seconds")
     result.add_argument(
         "--discovery-timeout",
         type=float,
@@ -422,10 +384,6 @@ def run(args):
     cases = itertools.product(systems, users, range(1, args.repeat + 1))
     if args.dry_run:
         preview_url = args.base_url + "/chat/completions"
-        if args.ssh_host:
-            preview_url = (
-                f"SSH {args.ssh_host} -> http://127.0.0.1:{args.ssh_port}/v1/chat/completions"
-            )
         for number, (system, user, repetition) in enumerate(cases, 1):
             print(
                 json.dumps(
@@ -544,13 +502,8 @@ def make_body(model, system, user, params):
 
 def main(argv=None):
     try:
-        args = parser().parse_args(argv)
-        if args.ssh_host and not args.dry_run:
-            prepare(args)
-            with ssh_forward(args.ssh_host, args.ssh_port) as base_url:
-                args.base_url = base_url
-                return run(args)
-        return run(args)
+        load_dotenv()
+        return run(parser().parse_args(argv))
     except (APIError, OSError, ValueError, TypeError, EOFError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

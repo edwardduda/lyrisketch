@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { AnalyzedLine, DraftAnalysis, WordProfile } from '../api/types'
 import { Inspector } from '../components/ToolsPanel'
 import { band, gray } from './format'
-import { lineScore, matchLines, scoreSource, sectionLines, segments, wordScores } from './lyrics'
+import { currentLine, lyricPositions, lineScore, matchLines, scoreSource, sectionLines, segments, wordScores } from './lyrics'
 
 const word = (text: string, start: number, syllables = 1): WordProfile => ({
   text,
@@ -71,6 +71,26 @@ describe('matchLines', () => {
 
   it('marks edited lines stale', () => {
     expect(matchLines(['[Verse]', 'night skies'], analysis([a]))[1].status).toBe('stale')
+  })
+})
+
+describe('current line pairing', () => {
+  it('keeps repeated section occurrences distinct and skips non-lyric paragraphs', () => {
+    const lines = lyricPositions('Intro\n[Verse]\nOne\n\n—\n[Chorus]\nTwo\n[VERSE]\nThree')
+    expect(lines.map(l => [l.position.line_number, l.position.align_key])).toEqual([
+      [0, 'untitled#1/0'], [2, 'verse#1/0'], [6, 'chorus#1/0'], [8, 'verse#2/0'],
+    ])
+  })
+
+  it('keeps a moved profile but drops scaffold scores and rhyme belonging to the old slot', () => {
+    const original = { ...line(1, 'night sky', [], [1, 0.5]), position: lyricPositions('[Verse]\nnight sky')[0].position }
+    original.comparison = { reference_text: 'bright moon', line_score: 0.7, components: {}, word_scores: [], syllable_scores: [], explanations: [] }
+    const text = '[Chorus]\nnight sky'
+    const result = currentLine(lyricPositions(text)[0], matchLines(text.split('\n'), analysis([original])))
+    expect(result.profile).toBe(original.profile)
+    expect(result.position.align_key).toBe('chorus#1/0')
+    expect(result.comparison).toBeNull()
+    expect(result.rhyme).toBeNull()
   })
 })
 

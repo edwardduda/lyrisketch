@@ -1,10 +1,48 @@
-import type { AnalyzedLine, DraftAnalysis } from '../api/types'
+import type { AnalyzedLine, DraftAnalysis, LinePosition } from '../api/types'
 import type { Lens } from '../settings'
 import { band, type Band } from './format'
 
 const SECTION_RE = /^\s*\[[^\]]+\]\s*$/
 
 export const isSectionHeader = (line: string) => SECTION_RE.test(line)
+
+/** Current document positions, using the analyzer's section/occurrence/lyric index rules. */
+export function lyricPositions(content: string): { text: string; position: LinePosition }[] {
+  const lines: { text: string; position: LinePosition }[] = []
+  let section = 'Untitled', sectionIndex = 0, lineIndex = 0, seenHeader = false
+  const occurrences = new Map<string, number>()
+  for (const [number, text] of content.split('\n').entries()) {
+    const header = /^\s*\[([^\]]+)\]\s*$/.exec(text)
+    if (header) {
+      if (seenHeader || lines.length) sectionIndex++
+      seenHeader = true
+      section = header[1].trim()
+      lineIndex = 0
+      occurrences.set(section.toLowerCase(), (occurrences.get(section.toLowerCase()) ?? 0) + 1)
+    } else if (/['’]?[A-Za-z0-9]+(?:['’][A-Za-z]+)*['’]?/.test(text)) {
+      lines.push({ text, position: {
+        line_number: number, section, section_index: sectionIndex, line_index: lineIndex,
+        align_key: `${section.toLowerCase()}#${occurrences.get(section.toLowerCase()) ?? 1}/${lineIndex++}`,
+      } })
+    }
+  }
+  return lines
+}
+
+/** A profile may follow moved text; its scaffold score only belongs to its original slot. */
+export function currentLine(
+  entry: ReturnType<typeof lyricPositions>[number],
+  matches: LineMatch[],
+): AnalyzedLine {
+  const match = matches[entry.position.line_number]
+  const stored = match?.status === 'fresh' ? match.line : undefined
+  return {
+    ...entry,
+    profile: stored?.profile ?? null,
+    rhyme: stored?.position.align_key === entry.position.align_key ? stored.rhyme : null,
+    comparison: stored?.position.align_key === entry.position.align_key ? stored.comparison : null,
+  }
+}
 
 /** Line numbers of every lyric line in the sections touched by `lines`. */
 export function sectionLines(text: string, lines: number[]): number[] {

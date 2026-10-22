@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { keys } from '../api/hooks'
-import type { DraftAnalysis } from '../api/types'
+import type { DraftAnalysis, SongDetail } from '../api/types'
 import { useSettings } from '../settings'
 import { editorBridge, useUI } from '../store'
 import { sectionLines } from './lyrics'
@@ -39,11 +39,11 @@ export function useAnalysisActions() {
   const draftId = useUI((s) => s.draftId)
 
   const mutation = useMutation({
-    mutationFn: async ({ mode, scope }: { mode: Mode; scope: Scope }): Promise<RunResult> => {
+    mutationFn: async ({ mode, scope, lineNumbers }: { mode: Mode; scope: Scope; lineNumbers?: number[] }): Promise<RunResult> => {
       if (draftId == null) throw new Error('Open a draft first.')
       await editorBridge.flush()
       const text = editorBridge.getText() ?? ''
-      const selected = useUI.getState().selectedLines
+      const selected = lineNumbers ?? useUI.getState().selectedLines
       const line_numbers =
         scope === 'song' ? null : scope === 'section' ? sectionLines(text, selected) : selected
       const body = { draft_id: draftId, line_numbers }
@@ -54,14 +54,16 @@ export function useAnalysisActions() {
       if (draftId == null) return
       qc.setQueryData(keys.analysis(draftId), data)
       const ui = useUI.getState()
-      if (mode === 'compare') useSettings.getState().set({ lens: 'auto' })
-      // On narrow screens the panel covers the lyrics; get out of the way so results show.
-      if (window.innerWidth < 1180) ui.set({ toolsOpen: false })
+      if (mode === 'compare') {
+        useSettings.getState().set({ lens: 'auto' })
+        const scaffold = ui.songId == null ? undefined : qc.getQueryData<SongDetail>(keys.song(ui.songId))?.drafts.find(d => d.is_scaffold)
+        if (scaffold) qc.invalidateQueries({ queryKey: keys.analysis(scaffold.id) })
+      }
     },
   })
 
   return {
-    run: (mode: Mode, scope: Scope) => mutation.mutate({ mode, scope }),
+    run: (mode: Mode, scope: Scope, lineNumbers?: number[]) => mutation.mutate({ mode, scope, lineNumbers }),
     pending: mutation.isPending ? mutation.variables : undefined,
     error: mutation.error as Error | null,
     summary: mutation.isSuccess ? mutation.data.summary : null,

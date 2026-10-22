@@ -10,9 +10,7 @@ import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from unittest.mock import MagicMock, patch
-
-from prompt_tester import run
+import run
 
 
 class RunnerTests(unittest.TestCase):
@@ -102,8 +100,7 @@ class RunnerTests(unittest.TestCase):
 
     def cli(self, *args, key="test-key"):
         env = {k: v for k, v in os.environ.items() if not k.startswith("UNSLOTH_")}
-        if key is not None:
-            env["UNSLOTH_API_KEY"] = key
+        env["UNSLOTH_API_KEY"] = "" if key is None else key
         return subprocess.run(
             [
                 sys.executable,
@@ -185,33 +182,6 @@ class RunnerTests(unittest.TestCase):
         self.assertIn("Still waiting for generation", result.stderr)
         self.assertIn("Finished in", result.stdout)
 
-    def test_ssh_forward_cleans_up_its_own_process_on_interruption(self):
-        process = MagicMock()
-        process.poll.return_value = None
-        with (
-            patch.object(run.subprocess, "Popen", return_value=process) as spawn,
-            patch.object(run.socket, "create_connection"),
-            self.assertRaises(KeyboardInterrupt),
-            run.ssh_forward("spark", 8888) as url,
-        ):
-            self.assertTrue(url.startswith("http://127.0.0.1:"))
-            raise KeyboardInterrupt
-        process.terminate.assert_called_once()
-        process.wait.assert_called_once_with(timeout=3)
-        command = spawn.call_args.args[0]
-        self.assertEqual(command[-1], "spark")
-        self.assertIn("ExitOnForwardFailure=yes", command)
-
-    def test_ssh_failure_does_not_fall_back_to_direct_tailscale(self):
-        process = MagicMock()
-        process.poll.return_value = 255
-        with (
-            patch.object(run.subprocess, "Popen", return_value=process),
-            self.assertRaisesRegex(run.APIError, "SSH forward to spark did not start"),
-            run.ssh_forward("spark", 8888),
-        ):
-            self.fail("Failed SSH must not yield an API URL")
-
     def test_loaded_model_aliases_share_one_quantization(self):
         entries = [
             {"id": "repo/model", "loaded": True, "quant": "Q8_K_P"},
@@ -242,6 +212,27 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         snapshots = list((self.root / "results").glob("*/001/response.json"))
         self.assertTrue(any(json.loads(path.read_text()) == {"choices": []} for path in snapshots))
+
+    def test_dotenv_loads_quoted_key_without_overriding(self):
+        path = self.root / ".env"
+        path.write_text("UNSLOTH_API_KEY='quoted-key'\nUNSLOTH_MODEL=from-file\n", encoding="utf-8")
+        previous_key = os.environ.pop("UNSLOTH_API_KEY", None)
+        previous_model = os.environ.get("UNSLOTH_MODEL")
+        os.environ["UNSLOTH_MODEL"] = "already-set"
+        self.addCleanup(self._restore_unsloth_env, previous_key, previous_model)
+        run.load_dotenv(path)
+        self.assertEqual(os.environ["UNSLOTH_API_KEY"], "quoted-key")
+        self.assertEqual(os.environ["UNSLOTH_MODEL"], "already-set")
+
+    def _restore_unsloth_env(self, key, model):
+        if key is None:
+            os.environ.pop("UNSLOTH_API_KEY", None)
+        else:
+            os.environ["UNSLOTH_API_KEY"] = key
+        if model is None:
+            os.environ.pop("UNSLOTH_MODEL", None)
+        else:
+            os.environ["UNSLOTH_MODEL"] = model
 
     def test_validation_blocks_invalid_requests_and_ambiguous_models(self):
         for args in [

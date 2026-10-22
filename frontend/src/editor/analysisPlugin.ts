@@ -11,6 +11,7 @@ export interface AnalysisMeta {
   analysis: DraftAnalysis | null
   lens: Lens
   showRhymes: boolean
+  inspectedLine: number | null
 }
 
 interface PluginState extends AnalysisMeta {
@@ -36,6 +37,7 @@ function build(doc: PMNode, meta: AnalysisMeta): DecorationSet {
     const start = offset + 1
     const match = matches[index]
     const classes = ['lyric-line']
+    if (meta.inspectedLine === index) classes.push('inspected')
     const attrs: Record<string, string> = { 'data-line': String(index) }
 
     if (isSectionHeader(text)) classes.push('section-header')
@@ -96,7 +98,7 @@ export const AnalysisDecorations = Extension.create<{ onAnalyze: () => void }>({
         key: analysisKey,
         state: {
           init: (_, state) => {
-            const meta = { analysis: null, lens: 'auto' as Lens, showRhymes: true }
+            const meta = { analysis: null, lens: 'auto' as Lens, showRhymes: true, inspectedLine: null }
             return { ...meta, decorations: build(state.doc, meta) }
           },
           apply: (tr, prev, _old, state) => {

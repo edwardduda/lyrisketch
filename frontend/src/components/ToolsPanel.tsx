@@ -1,5 +1,4 @@
 import {
-  ChevronRight,
   GitCompareArrows,
   ScanText,
   SlidersHorizontal,
@@ -13,17 +12,18 @@ import { api } from '../api/client'
 import { keys, useAnalysis, useSong } from '../api/hooks'
 import type { AnalyzedLine, Draft, LineComparison } from '../api/types'
 import { band, groupHue, RHYME_LABELS, stressedWord } from '../lib/format'
-import { matchLines, scoreSource } from '../lib/lyrics'
+import { scoreSource } from '../lib/lyrics'
 import { useAnalysisActions, type Mode, type Scope } from '../lib/useAnalysisActions'
 import { useSettings, type Lens } from '../settings'
 import { editorBridge, openRhymeEditor, useUI } from '../store'
+import { LineFocus } from './LineFocus'
 
 export type ToolId = 'analyze' | 'compare' | 'rhyme' | 'inspector' | 'settings'
 
 interface Props {
   draft: Draft | undefined
-  open: ToolId | null
-  setOpen: (id: ToolId | null) => void
+  open: ToolId
+  setOpen: (id: ToolId) => void
 }
 
 function Tool(props: {
@@ -31,30 +31,30 @@ function Tool(props: {
   icon: ReactNode
   title: string
   open: boolean
-  onToggle: () => void
   children: ReactNode
 }) {
+  if (!props.open) return null
   return (
-    <section className={`tool${props.open ? ' open' : ''}`}>
-      <button className="tool-head" onClick={props.onToggle} aria-expanded={props.open}>
+    <section className="tool open" aria-labelledby={`tool-title-${props.id}`}>
+      <div className="tool-head">
         <span className="tool-icon">{props.icon}</span>
-        <span className="tool-title">{props.title}</span>
-        <ChevronRight size={16} className="tool-chevron" />
-      </button>
-      {props.open && <div className="tool-body">{props.children}</div>}
+        <h2 className="tool-title" id={`tool-title-${props.id}`}>{props.title}</h2>
+      </div>
+      <div className="tool-body">{props.children}</div>
     </section>
   )
 }
 
-function ScopeButtons({ mode, disabled }: { mode: Mode; disabled?: boolean }) {
+function ScopeButtons({ mode, disabled, lineNumber }: { mode: Mode; disabled?: boolean; lineNumber?: number }) {
   const { run, pending, error, summary } = useAnalysisActions()
-  const selected = useUI((s) => s.selectedLines)
+  const selection = useUI((s) => s.selectedLines)
+  const selected = lineNumber == null ? selection : [lineNumber]
   const busy = (scope: Scope) => pending?.mode === mode && pending.scope === scope
   const btn = (scope: Scope, label: string) => (
     <button
       className="scope-btn"
       disabled={disabled || !!pending || (scope !== 'song' && !selected.length)}
-      onClick={() => run(mode, scope)}
+      onClick={() => run(mode, scope, selected)}
     >
       {busy(scope) ? 'Working…' : label}
     </button>
@@ -78,11 +78,11 @@ function ScopeButtons({ mode, disabled }: { mode: Mode; disabled?: boolean }) {
   )
 }
 
-function AnalyzeSongButton({ label = 'Analyze whole song' }: { label?: string }) {
+function AnalyzeSongButton({ label = 'Analyze whole song', lineNumber }: { label?: string; lineNumber?: number }) {
   const { run, pending, error } = useAnalysisActions()
   return (
     <>
-      <button className="scope-btn wide" disabled={!!pending} onClick={() => run('analyze', 'song')}>
+      <button className="scope-btn wide" disabled={!!pending} onClick={() => run('analyze', lineNumber == null ? 'song' : 'selection', lineNumber == null ? undefined : [lineNumber])}>
         {pending ? 'Working…' : label}
       </button>
       {error && <p className="tool-error">{error.message}</p>}
@@ -132,11 +132,11 @@ function Meter({ value, label }: { value: number; label: string }) {
   )
 }
 
-function ComparisonView({ c }: { c: LineComparison }) {
+function ComparisonView({ c, paired = false }: { c: LineComparison; paired?: boolean }) {
   return (
     <div className="inspector-block">
       <div className="block-label">Fit to scaffold</div>
-      <p className="ref-text">“{c.reference_text}”</p>
+      {!paired && <p className="ref-text">“{c.reference_text}”</p>}
       <Meter value={c.line_score} label="Overall" />
       {Object.entries(c.components).map(([k, v]) => (
         <Meter key={k} value={v} label={k === 'pos' ? 'Grammar' : k[0].toUpperCase() + k.slice(1)} />
@@ -157,11 +157,13 @@ export function Inspector({
   status,
   anyAnalyzed,
   lens,
+  paired = false,
 }: {
   line?: AnalyzedLine
   status: string
   anyAnalyzed: boolean
   lens: Lens
+  paired?: boolean
 }) {
   if (status === 'stale' || !line?.profile)
     return (
@@ -169,11 +171,14 @@ export function Inspector({
         <p className="tool-hint">
           {status === 'stale'
             ? 'This line changed since it was analyzed. Analyze it again to refresh.'
+            : paired
+              ? 'Analyze this line to see its syllables, stress and rhyme.'
             : anyAnalyzed
               ? 'Hover or click an analyzed line to inspect its syllables, stress and rhyme.'
               : 'Nothing is analyzed yet. Analyze the song, then hover any line to inspect it.'}
         </p>
-        {(status === 'stale' || !anyAnalyzed) && <AnalyzeSongButton />}
+        {paired ? <AnalyzeSongButton label="Analyze this line" lineNumber={line?.position.line_number} />
+          : (status === 'stale' || !anyAnalyzed) && <AnalyzeSongButton />}
       </>
     )
   const p = line.profile
@@ -181,18 +186,18 @@ export function Inspector({
   const source = scoreSource(line, lens)
   return (
     <div className="inspector">
-      <p className="inspect-text">{line.text}</p>
+      {!paired && <p className="inspect-text">{line.text}</p>}
       {source === null && (
         <p className="tool-hint" role="status">
           Not compared to scaffold. Use Compare to scaffold to check matching lines.
         </p>
       )}
       <div className="stat-grid">
-        <div>
+        {!paired && <div>
           <span className="stat-value">{p.syllable_count}</span>
           <span className="stat-label">syllables{lo !== hi ? ` (${lo}–${hi})` : ''}</span>
-        </div>
-        {source !== null && (
+        </div>}
+        {!paired && source !== null && (
           <div>
             <span className="stat-value cap">{p.meter.name}</span>
             <span className="stat-label">
@@ -223,7 +228,10 @@ export function Inspector({
           </div>
         )}
       </div>
-      <code className="pattern">{p.pattern}</code>
+      {line.comparison && (paired || source === 'scaffold') && <ComparisonView c={line.comparison} paired={paired} />}
+      {!paired && <code className="pattern">{p.pattern}</code>}
+      <details className="word-details" open={paired ? undefined : true}>
+      <summary>Word breakdown <span>{p.words.length} words</span></summary>
       <table className="word-table">
         <tbody>
           {p.words.map((w, i) => (
@@ -237,9 +245,8 @@ export function Inspector({
           ))}
         </tbody>
       </table>
-      {line.comparison && source === 'scaffold' ? (
-        <ComparisonView c={line.comparison} />
-      ) : source === 'meter' ? (
+      </details>
+      {source === 'meter' && (!paired || !line.comparison) ? (
         <Meter value={p.meter.fit} label="Meter fit" />
       ) : null}
     </div>
@@ -248,12 +255,8 @@ export function Inspector({
 
 export function ToolsPanel({ draft, open, setOpen }: Props) {
   const { data: analysis } = useAnalysis(draft?.id ?? null)
-  const { inspectedLine, set } = useUI()
+  const { set } = useUI()
   const { lens, showRhymes, set: setSettings } = useSettings()
-  const focusLine = inspectedLine
-  const text = editorBridge.getText() ?? draft?.content ?? ''
-  const match = focusLine != null ? matchLines(text.split('\n'), analysis)[focusLine] : undefined
-  const toggle = (id: ToolId) => setOpen(open === id ? null : id)
   const isScaffold = !!draft?.is_scaffold
   const anyAnalyzed = !!analysis?.lines.some((l) => l.profile)
 
@@ -267,7 +270,19 @@ export function ToolsPanel({ draft, open, setOpen }: Props) {
         </button>
       </div>
 
-      <Tool id="analyze" icon={<ScanText size={18} />} title="Analyze" open={open === 'analyze'} onToggle={() => toggle('analyze')}>
+      <nav className="tool-switcher" aria-label="Choose a tool">
+        {([
+          ['analyze', ScanText, 'Analyze'],
+          ['compare', GitCompareArrows, 'Compare'],
+          ['inspector', SlidersHorizontal, 'Inspect'],
+          ['rhyme', Sparkles, 'Rhymes'],
+          ['settings', Settings2, 'Display'],
+        ] as const).map(([id, Icon, label]) => <button key={id} className={open === id ? 'active' : ''}
+          aria-pressed={open === id} aria-label={id === 'inspector' ? 'Line inspector' : id === 'compare' ? 'Compare to scaffold' : label}
+          onClick={() => setOpen(id)}><Icon size={18} /><span>{label}</span></button>)}
+      </nav>
+
+      <Tool id="analyze" icon={<ScanText size={18} />} title="Analyze" open={open === 'analyze'}>
         <p className="tool-hint">
           Syllables, stress, meter, parts of speech and rhyme. Runs only when you ask.{' '}
           <kbd>⌘</kbd>
@@ -276,21 +291,22 @@ export function ToolsPanel({ draft, open, setOpen }: Props) {
         <ScopeButtons mode="analyze" />
       </Tool>
 
-      <Tool id="compare" icon={<GitCompareArrows size={18} />} title="Compare to scaffold" open={open === 'compare'} onToggle={() => toggle('compare')}>
+      <Tool id="compare" icon={<GitCompareArrows size={18} />} title="Compare to scaffold" open={open === 'compare'}>
         {isScaffold && draft ? (
           <CompareFromScaffold draft={draft} />
         ) : (
           <>
-            <p className="tool-hint">
-              Checks syllables, stress and rhyme against the matching lines in the scaffold
-              draft (matched by section name and line position).
-            </p>
-            <ScopeButtons mode="compare" disabled={!analysis?.has_scaffold} />
+            <p className="tool-hint">Check how your lyrics fit the scaffold, one matching line at a time.</p>
+            {draft && <LineFocus draft={draft} analysis={analysis}>{(line) => <>
+              {line.comparison ? <ComparisonView c={line.comparison} paired />
+                : <p className="tool-hint">Run a comparison to see fit scores for the current lyrics.</p>}
+              <ScopeButtons mode="compare" lineNumber={line.position.line_number} disabled={!analysis?.has_scaffold} />
+            </>}</LineFocus>}
           </>
         )}
       </Tool>
 
-      <Tool id="rhyme" icon={<Sparkles size={18} />} title="Rhyme scheme" open={open === 'rhyme'} onToggle={() => toggle('rhyme')}>
+      <Tool id="rhyme" icon={<Sparkles size={18} />} title="Rhyme scheme" open={open === 'rhyme'}>
         {analysis?.sections.length ? (
           <ul className="scheme-list">
             {analysis.sections.map((s) => (
@@ -325,11 +341,17 @@ export function ToolsPanel({ draft, open, setOpen }: Props) {
         )}
       </Tool>
 
-      <Tool id="inspector" icon={<SlidersHorizontal size={18} />} title="Line inspector" open={open === 'inspector'} onToggle={() => toggle('inspector')}>
-        <Inspector line={match?.line} status={match?.status ?? 'none'} anyAnalyzed={anyAnalyzed} lens={lens} />
+      <Tool id="inspector" icon={<SlidersHorizontal size={18} />} title="Line inspector" open={open === 'inspector'}>
+        {draft ? <LineFocus draft={draft} analysis={analysis}>{(line, status) => <>
+          <Inspector line={line} status={status} anyAnalyzed={anyAnalyzed} lens={lens} paired />
+          {!draft.is_scaffold && analysis?.has_scaffold && <div className="line-actions">
+            <span className="field-label">Compare to scaffold</span>
+            <ScopeButtons mode="compare" lineNumber={line.position.line_number} />
+          </div>}
+        </>}</LineFocus> : <p className="tool-hint">Open a draft to inspect its lines.</p>}
       </Tool>
 
-      <Tool id="settings" icon={<Settings2 size={18} />} title="Display" open={open === 'settings'} onToggle={() => toggle('settings')}>
+      <Tool id="settings" icon={<Settings2 size={18} />} title="Display" open={open === 'settings'}>
         <div className="field">
           <span className="field-label">Underline shows</span>
           <div className="segmented">
