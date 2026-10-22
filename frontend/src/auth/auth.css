@@ -31,7 +31,7 @@
 .auth-mail { margin-bottom: 22px; color: var(--accent); }
 .auth-loading { min-height: 100dvh; display: grid; place-items: center; padding: 30px; text-align: center; color: var(--text); background: var(--main-bg); }
 .auth-loading h1 { font: 28px var(--serif); }.auth-loading p { max-width: 460px; line-height: 1.6; }
-.account-name { padding: 8px 12px; color: inherit; opacity: .85; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.account-name { flex: 1; min-width: 0; padding: 8px 4px; color: inherit; opacity: .85; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .account-error, .account-progress { position: fixed; left: 50%; transform: translateX(-50%); top: 14px; z-index: 1000; border: 1px solid var(--border); background: var(--canvas); color: var(--text); box-shadow: 0 4px 20px #0002; padding: 14px 18px; border-radius: 9px; max-width: min(560px, calc(100vw - 24px)); font-size: 13px; line-height: 1.6; }
 .account-error button { margin-left: 14px; font-size: 22px; }
 @media (max-width: 760px) {

@@ -254,11 +254,11 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
 
       <div className="sidebar-foot">
         <div className="account-name" title={account.email}>{account.profile ? `${account.profile.first_name} ${account.profile.last_name}` : account.email}</div>
-        <button className="foot-btn" onClick={onOpenSettings}>
-          <Settings size={18} strokeWidth={1.6} /> Settings
+        <button className="foot-btn" onClick={onOpenSettings} aria-label="Settings" title="Settings">
+          <Settings size={18} strokeWidth={1.6} aria-hidden="true" />
         </button>
-        <button className="foot-btn" onClick={() => void signOut()}>
-          <LogOut size={18} strokeWidth={1.6} /> Log out
+        <button className="foot-btn" onClick={() => void signOut()} aria-label="Log out" title="Log out">
+          <LogOut size={18} strokeWidth={1.6} aria-hidden="true" />
         </button>
       </div>
     </aside>

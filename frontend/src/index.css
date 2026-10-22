@@ -337,7 +337,8 @@ select {
 
 .sidebar-foot {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
   padding: 14px 8px 4px;
   border-top: 1px solid var(--sidebar-line);
 }
@@ -345,9 +346,11 @@ select {
 .foot-btn {
   display: flex;
   align-items: center;
-  gap: 12px;
-  font-size: 14px;
-  padding: 6px 8px;
+  justify-content: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
   border-radius: 6px;
 }
 
