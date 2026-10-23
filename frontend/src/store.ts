@@ -21,6 +21,7 @@ interface UIState {
   /** Line shown in the inspector: hovered lyric or cursor line, unless pinned. */
   inspectedLine: number | null
   inspectorPinned: boolean
+  critiqueSelection: { draftId: number; text: string } | null
   selectedLines: number[]
   previewRevision: Revision | null
   saveStatus: SaveStatus
@@ -43,7 +44,7 @@ export const useUI = create<UIState>((set, get) => ({
   toolsOpen: true,
   inspectedLine: null,
   inspectorPinned: false,
-  selectedLines: [],
+  selectedLines: [], critiqueSelection: null,
   previewRevision: null,
   saveStatus: 'saved',
   savedAt: null,
@@ -61,7 +62,7 @@ export const useUI = create<UIState>((set, get) => ({
       previewRevision: null,
       inspectedLine: null,
       inspectorPinned: false,
-      selectedLines: [],
+      selectedLines: [], critiqueSelection: null,
       rhymeEdit: null,
     })
   },
@@ -69,10 +70,10 @@ export const useUI = create<UIState>((set, get) => ({
     const history = [...get().songHistory]
     const prev = history.pop()
     if (prev != null)
-      set({ songId: prev, draftId: null, songHistory: history, previewRevision: null, inspectedLine: null, inspectorPinned: false })
+      set({ songId: prev, draftId: null, songHistory: history, critiqueSelection: null, previewRevision: null, inspectedLine: null, inspectorPinned: false })
   },
   setDraft: (id) =>
-    set({ draftId: id, previewRevision: null, inspectedLine: null, inspectorPinned: false, selectedLines: [], rhymeEdit: null }),
+    set({ draftId: id, previewRevision: null, inspectedLine: null, inspectorPinned: false, selectedLines: [], critiqueSelection: null, rhymeEdit: null }),
   set: (patch) => set(patch),
 }))
 
@@ -86,7 +87,7 @@ export const editorBridge = {
 export function resetWorkspace() {
   useUI.setState({
     projectId: null, songId: null, draftId: null, songHistory: [],
-    inspectedLine: null, inspectorPinned: false, selectedLines: [], previewRevision: null,
+    inspectedLine: null, inspectorPinned: false, selectedLines: [], critiqueSelection: null, previewRevision: null,
     saveStatus: 'saved', savedAt: null, rhymeEdit: null,
   })
   editorBridge.getText = () => null

@@ -12,10 +12,11 @@ function syllables(line: AnalyzedLine | undefined) {
 }
 
 /** Shared line navigation; scaffold data and paired metrics belong only to Compare. */
-export function LineFocus({ draft, analysis, compare = false, children }: {
+export function LineFocus({ draft, analysis, compare = false, before, children }: {
   draft: Draft
   analysis: DraftAnalysis | undefined
   compare?: boolean
+  before?: (line: AnalyzedLine) => ReactNode
   children: (line: AnalyzedLine, status: string) => ReactNode
 }) {
   const { inspectedLine, inspectorPinned, previewRevision, set } = useUI()
@@ -55,6 +56,7 @@ export function LineFocus({ draft, analysis, compare = false, children }: {
   ]
 
   return <>
+    {before?.(line)}
     <div className="line-navigation">
       <div className="line-location">
         <strong>{entry.position.section} · line {entry.position.line_index + 1}</strong>

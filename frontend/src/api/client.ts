@@ -1,3 +1,4 @@
+import type { Critique, CritiqueConfig, CritiqueInput, FeedbackInput } from '../../shared/critique'
 import type {
   Draft,
   DraftAnalysis,
@@ -76,6 +77,12 @@ export interface AnalyzeBody {
 }
 
 export const api = {
+  critiqueConfig: () => request<CritiqueConfig>('/critiques/config'),
+  critiques: (draftId: number, before?: string) => request<Critique[]>(`/critiques?${new URLSearchParams({ draft_id: String(draftId), ...(before ? { before } : {}) })}`),
+  critique: (id: string) => request<Critique>(`/critiques/${id}`),
+  createCritique: (input: CritiqueInput) => request<Critique>('/critiques', json('POST', input)),
+  critiqueFeedback: (id: string, input: FeedbackInput) => request<Critique>(`/critiques/${id}/feedback`, json('POST', input)),
+  critiqueConsent: (enabled: boolean) => request<{ enabled: boolean }>('/critiques/consent', json('PUT', { enabled })),
   me: () => request<{ id: string; email: string; profile: { first_name: string; last_name: string } | null }>('/me'),
   health: () => request<{ ok: boolean }>('/health'),
   projects: () => request<Project[]>('/projects'),

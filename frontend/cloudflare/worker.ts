@@ -1,10 +1,13 @@
+import { archiveCritiqueLogs } from './critiqueLog'
+import { processCritiqueBatches } from './critiqueBatch'
+import { handleCritique, CritiqueError, type CritiqueEnv } from './critique'
 import { z } from 'zod'
 import { ANALYZER_VERSION, AnalysisLimitError, buildAnalysis, computeProfiles, expandSections, lyricLines, lineHash, tokens } from './analysis'
 import type { AnalysisContext } from './analysis'
 import { wordProfile } from './phonetics'
 
 // The database secret is optional until it is added through Cloudflare settings.
-export type WorkerEnv = Env & { SUPABASE_SECRET_KEY?: string; SUPABASE_PUBLISHABLE_KEY?: string }
+export type WorkerEnv = Env & CritiqueEnv & { SUPABASE_SECRET_KEY?: string; SUPABASE_PUBLISHABLE_KEY?: string }
 
 const id = z.coerce.number().int().positive()
 const projectIn = z.object({ name: z.string().min(1).max(120), color: z.string().max(16).default('#7cb4f0') })
@@ -127,7 +130,7 @@ export async function rpc(env: WorkerEnv, action: string, data: Record<string, u
   return utcDates(result)
 }
 
-export async function handleApi(request: Request, env: WorkerEnv, fetcher: typeof fetch = networkFetch): Promise<Response> {
+export async function handleApi(request: Request, env: WorkerEnv, fetcher: typeof fetch = networkFetch, background?: (work: Promise<void>) => void): Promise<Response> {
   const url = new URL(request.url)
   const path = url.pathname.replace(/\/$/, '')
   const method = request.method
@@ -135,6 +138,7 @@ export async function handleApi(request: Request, env: WorkerEnv, fetcher: typeo
     if (method === 'GET' && path === '/api/health') return json({ ok: true, runtime: 'cloudflare', database_configured: Boolean(env.SUPABASE_SECRET_KEY), analysis_available: true, analyzer_version: ANALYZER_VERSION })
     if (method === 'GET' && path === '/api/auth/config') return json({ url: projectUrl(env).origin, publishableKey: publishableKey(env) })
     const { token, user } = await authenticate(request, env, fetcher)
+    if (path === '/api/critiques' || path.startsWith('/api/critiques/')) return await handleCritique(request, env, user.id, fetcher, body, background)
     const call = (action: string, data: Record<string, unknown> = {}) => rpc(env, action, data, token, fetcher, user.id)
     if (method === 'GET' && path === '/api/me') {
       const profile = await call('profile.get')
@@ -219,10 +223,13 @@ export async function handleApi(request: Request, env: WorkerEnv, fetcher: typeo
     if (error instanceof z.ZodError) return json({ detail: 'Invalid request data.', errors: error.issues }, 422)
     if (error instanceof AnalysisLimitError) return json({ detail: error.message }, 422)
     if (error instanceof URIError) return json({ detail: 'Invalid word encoding.' }, 400)
-    if (error instanceof ApiError) return json({ detail: error.message }, error.status)
+    if (error instanceof ApiError || error instanceof CritiqueError) return json({ detail: error.message }, error.status)
     console.error(JSON.stringify({ event: 'api_error', type: error instanceof Error ? error.name : 'unknown' }))
     return json({ detail: 'The request could not be completed.' }, 500)
   }
 }
 
-export default { fetch(request: Request, env: WorkerEnv) { return handleApi(request, env) } }
+export default {
+  fetch(request: Request, env: WorkerEnv, ctx: { waitUntil(work: Promise<void>): void }) { return handleApi(request, env, networkFetch, work => ctx.waitUntil(work)) },
+  async scheduled(_event: unknown, env: WorkerEnv) { await processCritiqueBatches(env); await archiveCritiqueLogs(env) },
+}

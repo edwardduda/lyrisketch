@@ -57,3 +57,9 @@ uv run python -m backend.eval.run_eval --verbose
 See [docs/architecture.md](docs/architecture.md) for the design, scoring formulas and ML roadmap.
 
 Cloud deployment and Supabase setup: [docs/cloudflare.md](docs/cloudflare.md).
+
+### AI critique
+
+Tools → Critique sends an exact highlighted excerpt to a randomly selected configured
+provider, saves private history, and collects helpfulness feedback. See
+[Critique setup and backend JSONL records](docs/critique.md).

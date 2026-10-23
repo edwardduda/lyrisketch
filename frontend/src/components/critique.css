@@ -1,0 +1,17 @@
+.critique-panel { display: grid; gap: 14px; min-width: 0; }
+.critique-panel label { display: grid; gap: 6px; font-size: 13px; min-width: 0; }
+.critique-panel select, .critique-panel textarea, .critique-panel input[type=date] {
+  width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; color: var(--text);
+  background: var(--tool-bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px; font: inherit;
+}
+.critique-panel textarea { min-height: 80px; resize: vertical; }
+.critique-panel .critique-preview { min-height: 120px; max-height: 280px; white-space: pre-wrap; }
+.critique-panel .critique-consent { display: flex; align-items: flex-start; line-height: 1.5; }
+.critique-consent input { flex-shrink: 0; margin-top: 4px; }
+.critique-result, .critique-feedback, .critique-history { display: grid; gap: 10px; min-width: 0; }
+.critique-result { border-top: 1px solid var(--border); padding-top: 14px; }
+.critique-panel pre, .critique-response { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.65; max-height: 55vh; overflow-y: auto; }
+.critique-feedback form { display: grid; gap: 12px; }
+.critique-panel button[aria-pressed=true] { outline: 2px solid var(--accent); outline-offset: -2px; }
+.critique-panel fieldset { border: 0; padding: 12px 0 0; margin: 0; display: grid; gap: 10px; min-width: 0; }
+.critique-panel summary { cursor: pointer; font-size: 13px; }

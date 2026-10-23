@@ -91,6 +91,8 @@ export const LyricEditor = memo(function LyricEditor({ draft }: { draft: Draft }
       content: textToDoc(draft.content),
       editorProps: { attributes: { class: 'lyric-doc', spellcheck: 'false' } },
       onUpdate: ({ editor }) => {
+        const selection = editor.state.selection
+        if (selection) set({ critiqueSelection: selection.empty ? null : { draftId: draft.id, text: editor.state.doc.textBetween(selection.from, selection.to, '\n') } })
         pending.current = paragraphTexts(editor.state.doc).join('\n')
         set({ saveStatus: 'dirty' })
         window.clearTimeout(timer.current)
@@ -104,7 +106,7 @@ export const LyricEditor = memo(function LyricEditor({ draft }: { draft: Draft }
           if (offset + node.nodeSize > from && offset <= to) lines.push(i)
           i++
         })
-        set({ selectedLines: lines, ...(!useUI.getState().inspectorPinned
+        set({ critiqueSelection: from === to ? null : { draftId: draft.id, text: editor.state.doc.textBetween(from, to, '\n') }, selectedLines: lines, ...(!useUI.getState().inspectorPinned
           ? { inspectedLine: lines[0] ?? useUI.getState().inspectedLine } : {}) })
       },
     },
@@ -113,7 +115,7 @@ export const LyricEditor = memo(function LyricEditor({ draft }: { draft: Draft }
 
   // Flush on draft switch / unmount so nothing typed is lost.
   useEffect(() => {
-    set({ saveStatus: 'saved', savedAt: draft.updated_at })
+    set({ saveStatus: 'saved', savedAt: draft.updated_at, critiqueSelection: null })
     return () => {
       window.clearTimeout(timer.current)
       void saveRef.current()

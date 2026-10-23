@@ -12,7 +12,8 @@
     "deploy": "wrangler deploy --config ../wrangler.jsonc --keep-vars",
     "check:worker": "tsc -p tsconfig.worker.json",
     "types:worker": "wrangler types cloudflare/worker-configuration.d.ts --config ../wrangler.jsonc --include-runtime false",
-    "dev:api": "wrangler dev --config ../wrangler.jsonc --port 8000"
+    "dev:api": "wrangler dev --config ../wrangler.jsonc --port 8000",
+    "test:critique:browser": "node e2e/critique-server.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.118.0",

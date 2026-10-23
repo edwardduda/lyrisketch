@@ -3,3 +3,12 @@
 SUPABASE_SECRET_KEY=""
 # Public browser key (sb_publishable_... or legacy anon JWT); never a server secret.
 SUPABASE_PUBLISHABLE_KEY=""
+
+# Critique is disabled until an enabled provider and any required key are set.
+# Non-secret provider configuration can also be set as Worker variables.
+# For discounted OpenAI/Anthropic generation, see batch examples in docs/critique.md.
+# Batch mode requires the critique_batch_generation migration and may take 24h.
+CRITIQUE_PROVIDERS='[]'
+CRITIQUE_CONFIG_VERSION="1"
+# Encrypted secret: JSON map from provider secret_ref to API key. Never VITE_*.
+CRITIQUE_KEYS='{}'

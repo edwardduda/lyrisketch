@@ -1,3 +1,4 @@
+import { CritiquePanel } from './CritiquePanel'
 import {
   GitCompareArrows,
   ScanText,
@@ -17,7 +18,7 @@ import { useSettings, type Lens } from '../settings'
 import { editorBridge, openRhymeEditor, useUI } from '../store'
 import { LineFocus } from './LineFocus'
 
-export type ToolId = 'analyze' | 'compare' | 'rhyme' | 'inspector' | 'settings'
+export type ToolId = 'critique' | 'analyze' | 'compare' | 'rhyme' | 'inspector' | 'settings'
 
 interface Props {
   draft: Draft | undefined
@@ -250,6 +251,7 @@ export function ToolsPanel({ draft, open, setOpen }: Props) {
       <nav className="tool-switcher" aria-label="Choose a tool">
         {([
           ['analyze', ScanText, 'Analyze'],
+          ['critique', Sparkles, 'Critique'],
           ['compare', GitCompareArrows, 'Compare'],
           ['inspector', SlidersHorizontal, 'Inspect'],
           ['rhyme', Sparkles, 'Rhymes'],
@@ -260,12 +262,16 @@ export function ToolsPanel({ draft, open, setOpen }: Props) {
       </nav>
 
       <Tool id="analyze" icon={<ScanText size={18} />} title="Analyze" open={open === 'analyze'}>
+        <ScopeButtons mode="analyze" />
         <p className="tool-hint">
           Syllables, stress, meter, parts of speech and rhyme. Runs only when you ask.{' '}
           <kbd>⌘</kbd>
           <kbd>↵</kbd> analyzes the current line.
         </p>
-        <ScopeButtons mode="analyze" />
+      </Tool>
+
+      <Tool id="critique" icon={<Sparkles size={18} />} title="Critique" open={open === 'critique'}>
+        {draft ? <CritiquePanel key={draft.id} draft={draft} /> : <p className="tool-hint">Open a draft to request a critique.</p>}
       </Tool>
 
       <Tool id="compare" icon={<GitCompareArrows size={18} />} title="Compare to scaffold" open={open === 'compare'}>
@@ -273,11 +279,12 @@ export function ToolsPanel({ draft, open, setOpen }: Props) {
           <CompareFromScaffold draft={draft} />
         ) : (
           <>
-            <p className="tool-hint">Check how your lyrics fit the scaffold, one matching line at a time.</p>
-            {draft && <LineFocus draft={draft} analysis={analysis} compare>{(line) => <>
+            {draft && <LineFocus draft={draft} analysis={analysis} compare before={(line) => <>
+              <ScopeButtons mode="compare" lineNumber={line.position.line_number} disabled={!analysis?.has_scaffold} />
+              <p className="tool-hint">Check how your lyrics fit the scaffold, one matching line at a time.</p>
+            </>}>{(line) => <>
               {line.comparison ? <ComparisonView c={line.comparison} />
                 : <p className="tool-hint">Run a comparison to see fit scores for the current lyrics.</p>}
-              <ScopeButtons mode="compare" lineNumber={line.position.line_number} disabled={!analysis?.has_scaffold} />
             </>}</LineFocus>}
           </>
         )}

@@ -1,8 +1,9 @@
 # LyriSketch architecture
 
 LyriSketch checks whether replacement lyrics *structurally* fit an original "scaffold"
-(dummy lyric). It looks at syllables, stress, meter, grammatical shape and rhyme. It never
-judges artistic quality.
+(dummy lyric). It looks at syllables, stress, meter, grammatical shape and rhyme. Deterministic analysis does not
+judge artistic quality. The separate, opt-in Critique tool sends selected text to
+a configured AI provider for songwriting feedback; see [Critique](critique.md).
 
 ## Components
 

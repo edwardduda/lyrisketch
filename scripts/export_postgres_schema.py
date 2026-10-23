@@ -29,7 +29,7 @@ def schema_sql() -> str:
                 str(CreateIndex(index, if_not_exists=True).compile(dialect=dialect)) + ";"
             )
         statements.append(f'ALTER TABLE songcraft."{table.name}" ENABLE ROW LEVEL SECURITY;')
-    for name in ("supabase_auth.sql", "supabase_rpc.sql"):
+    for name in ("supabase_auth.sql", "supabase_rpc.sql", "supabase_critique.sql", "supabase_critique_batch.sql"):
         statements.append((Path(__file__).resolve().parents[1] / "backend/database" / name).read_text())
     statements.append("COMMIT;")
     return "\n".join(line.rstrip() for line in "\n\n".join(statements).splitlines()) + "\n"
