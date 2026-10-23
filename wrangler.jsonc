@@ -15,6 +15,8 @@
   "triggers": { "crons": ["*/5 * * * *"] },
   "observability": {"enabled": true},
   "vars": {
+    "CRITIQUE_CONFIG_VERSION": "\"1\"",
+    "CRITIQUE_PROVIDERS": "'[{\"id\":\"unsloth\",\"base_url\":\"https://spark-d5c8.tail3f34e6.ts.net/v1\",\"model\":\"qwen3.8\",\"secret_ref\":\"unsloth\",\"enabled\":true,\"timeout_ms\":900000,\"parameters\":{\"max_tokens\":4000,\"temperature\":0.7,\"chat_template_kwargs\":{\"enable_thinking\":false}}},{\"id\":\"anthropic\",\"base_url\":\"https://api.anthropic.com/v1\",\"model\":\"claude-haiku-5-5\",\"secret_ref\":\"anthropic\",\"enabled\":true,\"timeout_ms\":90000,\"parameters\":{\"max_tokens\":4000},\"generation_mode\":\"batch\"},{\"id\":\"openai\",\"base_url\":\"https://api.openai.com/v1\",\"model\":\"gpt-6-luna\",\"secret_ref\":\"open_ai\",\"enabled\":true,\"timeout_ms\":90000,\"parameters\":{\"max_completion_tokens\":3000,\"reasoning\":{\"mode\":\"standard\",\"effort\":\"medium\"},\"temperature\":0.7},\"generation_mode\":\"batch\"}]'",
     "SUPABASE_URL": "https://gsqecjjzjmsqnjbhfgzw.supabase.co"
   }
 }
