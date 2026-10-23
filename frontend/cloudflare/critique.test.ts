@@ -411,6 +411,18 @@ test('timeouts and failed persistence stay observable; repeats never regenerate'
   expect((await ok<Critique>('/critiques/' + body.request_id)).status).toBe('interrupted')
 })
 
+test('deployment provider configuration enables immediate critiques with configured keys', async () => {
+  const { vars } = JSON.parse(readFileSync(new URL('../../wrangler.jsonc', import.meta.url), 'utf8'))
+  const providers = JSON.parse(vars.CRITIQUE_PROVIDERS) as { secret_ref?: string }[]
+  const keys = Object.fromEntries(providers.filter(p => p.secret_ref).map(p => [p.secret_ref, 'test-provider-secret']))
+  const response = await request('/critiques/config', 'GET', undefined, alice, {
+    ...vars, CRITIQUE_KEYS: JSON.stringify(keys), SUPABASE_URL: env.SUPABASE_URL,
+  })
+  expect(response.status).toBe(200)
+  expect(await response.json()).toMatchObject({ available: true, message: null, batch_enabled: false })
+  expect(generated).toHaveLength(0)
+})
+
 test('missing, disabled, invalid and uncredentialed providers disable generation', async () => {
   for (const providers of ['[]', JSON.stringify([{ ...provider, enabled: false }]), JSON.stringify([{ ...provider, secret_ref: 'missing' }])]) {
     const response = await request('/critiques/config', 'GET', undefined, alice, { CRITIQUE_PROVIDERS: providers })

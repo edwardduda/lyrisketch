@@ -56,6 +56,11 @@ critique records with a null live draft reference and the original input snapsho
 
 ## Setup and release
 
+The deployed provider configuration uses `generation_mode: "immediate"` for all
+providers: each request waits for its response in the Critique panel and uses
+standard provider pricing. Batch mode below is optional. Its collector remains
+enabled so previously submitted batches can still finish and appear in history.
+
 ### Batch generation (OpenAI and Anthropic)
 
 Apply `supabase/migrations/20261023050811_critique_batch_generation.sql` after the
@@ -186,6 +191,13 @@ recorded as truncated and is never automatically retried at additional cost.
 Only use parameters supported by the chosen model. The adapter always supplies
 `stream: false`, `n: 1`, server-built messages and the configured model.
 Timeout defaults to 90 seconds and can be configured from 1–120 seconds.
+
+If the app reports an invalid provider configuration, check every provider: one
+invalid entry disables the whole pool. In the Cloudflare dashboard, paste the raw
+JSON array without surrounding shell quotes. In `wrangler.jsonc`, use an escaped
+JSON string; the outer single quotes shown in `.dev.vars` examples belong only
+to dotenv syntax. Anthropic batch entries require `api: "anthropic"`, and OpenAI
+Chat Completions uses `reasoning_effort`, not a nested `reasoning` object.
 
 Each enabled, configured provider has equal probability via Web Crypto rejection
 sampling. One model is configured per provider. There is no automatic fallback or
