@@ -5,7 +5,6 @@ import {
   CloudAlert,
   Copy,
   Link2,
-  Loader,
   MoreHorizontal,
   PanelLeft,
   PanelRight,
@@ -14,6 +13,7 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
 import { keys } from '../api/hooks'
+import { ScansionLoader } from './ScansionLoader'
 import type { Draft, SongDetail } from '../api/types'
 import { relativeTime } from '../lib/format'
 import { useFloatingPanel } from '../lib/useFloatingPanel'
@@ -87,7 +87,7 @@ export function TopBar({ song, draft }: { song: SongDetail; draft: Draft | undef
 
   const status =
     saveStatus === 'saving'
-      ? { icon: <Loader size={18} className="spin" />, text: 'Saving…' }
+      ? { icon: <span aria-hidden="true"><ScansionLoader size="sm" feet={2} label="Saving" /></span>, text: 'Saving…' }
       : saveStatus === 'dirty'
         ? { icon: <Cloud size={18} />, text: 'Unsaved changes' }
         : saveStatus === 'error'

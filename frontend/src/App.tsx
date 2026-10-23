@@ -10,6 +10,7 @@ import { RhymePopover } from './components/RhymePopover'
 import { SettingsDialog } from './components/SettingsDialog'
 import { Sidebar } from './components/Sidebar'
 import { ToolsPanel, type ToolId } from './components/ToolsPanel'
+import { ScansionLoader } from './components/ScansionLoader'
 import { TopBar } from './components/TopBar'
 import { LyricEditor } from './editor/LyricEditor'
 import { clockTime } from './lib/format'
@@ -192,7 +193,7 @@ export default function App() {
                 ) : draft ? (
                   <LyricEditor key={`${draft.id}:${epoch}`} draft={draft} />
                 ) : (
-                  <div className="canvas-empty">Loading…</div>
+                  <div className="canvas-empty"><ScansionLoader label="Loading draft" /></div>
                 )}
               </div>
               {toolsOpen && (
