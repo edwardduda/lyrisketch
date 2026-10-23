@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { useAnalysis, useDraft, useSong } from '../api/hooks'
 import type { AnalyzedLine, Draft, DraftAnalysis } from '../api/types'
 import { currentLine, lyricPositions, matchLines } from '../lib/lyrics'
+import { ScansionLoader } from './ScansionLoader'
 import { editorBridge, useUI } from '../store'
 
 function syllables(line: AnalyzedLine | undefined) {
@@ -79,10 +80,10 @@ export function LineFocus({ draft, analysis, compare = false, before, children }
         <table className={`line-pair-table${paired ? '' : ' single'}`} aria-label="Draft and scaffold line comparison">
           <thead><tr>
             <th scope="col"><span className="pair-label">Selected draft</span><span>{draft.name}</span></th>
-            {paired && <th scope="col"><span className="pair-label">Scaffold</span><span>{scaffoldQuery.data?.name ?? 'Loading…'}</span></th>}
+            {paired && <th scope="col"><span className="pair-label">Scaffold</span><span>{scaffoldQuery.data?.name}</span></th>}
           </tr></thead>
           <tbody>
-            <tr className="pair-text"><td>{line.text}</td>{paired && <td>{reference?.text ?? (scaffoldQuery.isPending ? 'Loading scaffold…' : scaffoldQuery.isError ? 'Could not load scaffold.' : 'No matching line in this section.')}</td>}</tr>
+            <tr className="pair-text"><td>{line.text}</td>{paired && <td>{reference?.text ?? (scaffoldQuery.isPending ? <ScansionLoader size="sm" feet={2} meter="anapestic" label="Loading scaffold" /> : scaffoldQuery.isError ? 'Could not load scaffold.' : 'No matching line in this section.')}</td>}</tr>
             {rows.map(([label, value, ref]) => <tr key={label} className={label === 'Stress' ? 'pair-stress' : undefined}>
               <td><span className="pair-label">{label}</span><span>{value}</span></td>
               {paired && <td><span className="pair-label">{label}</span><span>{ref}</span></td>}

@@ -11,6 +11,7 @@ import {
   type ThemeTokens,
 } from '../lib/palette'
 import { CUSTOM_NAME_MAX, useSettings } from '../settings'
+import { ScansionLoader } from './ScansionLoader'
 
 /** Theme tokens as inline style, so a subtree renders in that theme. */
 function tokenStyle(tokens: ThemeTokens): CSSProperties {
@@ -125,7 +126,7 @@ export function ThemeCreator({ file, onClose }: { file: File; onClose: () => voi
           </div>
 
           <div className="theme-creator-controls">
-            {tokens ? <ThemeMock tokens={tokens} /> : <div className="theme-mock loading">Reading colors…</div>}
+            {tokens ? <ThemeMock tokens={tokens} /> : <div className="theme-mock loading"><ScansionLoader meter="dactylic" label="Reading colors" /></div>}
             <div className="field">
               <span className="field-label">Base</span>
               <div className="segmented boxed">

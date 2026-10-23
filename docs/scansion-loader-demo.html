@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scansion Loader</title>
+<style>
+/* Real light/dark tokens from frontend/src/themes.css (subset the loader and this page use). */
+:root, :root[data-theme='light'] {
+  --main-bg: #f3f0ea; --canvas: #fbfaf7; --panel: #f6f3ee; --border: #e0dbd2; --border-strong: #c9c3b9;
+  --text: #1f2629; --muted: #7d8380; --accent: #2e4a4c; --accent-fg: #f3f5f3; color-scheme: light;
+}
+:root[data-theme='dark'] {
+  --main-bg: #161b1d; --canvas: #1c2225; --panel: #192023; --border: #2f373a; --border-strong: #46504f;
+  --text: #e6e9e7; --muted: #959d9a; --accent: #cfe0dc; --accent-fg: #172022; color-scheme: dark;
+}
+
+/* ---- loader: copied verbatim from frontend/src/components/scansion.css ---- */
+.scansion {
+  --_ink: var(--scansion-ink, var(--text, #14232b));
+  --_idle: var(--scansion-idle, color-mix(in oklab, var(--_ink) 25%, transparent));
+  --_cycle: var(--scansion-cycle, 2.5s);
+  display: inline-flex;
+  vertical-align: middle;
+}
+.scansion svg { height: 40px; overflow: visible; fill: var(--_idle); }
+.scansion-sm svg { height: 1.5em; margin-block: -0.25em; }
+.scansion-lg svg { height: 72px; }
+.scansion line { stroke: var(--_idle); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.scansion .lit {
+  fill: var(--_ink);
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: var(--_pulse, scansion-u) var(--_cycle) calc(var(--at) * var(--_cycle)) infinite;
+}
+.scansion .S { --_pulse: scansion-s; }
+.scansion .S .lit { fill: var(--scansion-accent, var(--accent, #1f5f5b)); }
+.scansion .on .lit { opacity: 1; }
+.scansion-det .lit { transition: opacity 0.3s; }
+.scansion-det g:not(.lead) .lit { animation: none; }
+.scansion-det .lead .lit { animation-delay: 0s; animation-duration: calc(var(--_cycle) / 2); }
+.scansion-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@keyframes scansion-s {
+  0% { opacity: 0; transform: none; }
+  3% { opacity: 1; transform: scaleY(1.6); }
+  9% { opacity: 1; transform: scaleY(0.92); }
+  13% { transform: none; }
+  18%, 100% { opacity: 0; transform: none; }
+}
+@keyframes scansion-u {
+  0% { opacity: 0; transform: none; }
+  2.5% { opacity: 0.55; transform: scale(1.3); }
+  8%, 100% { opacity: 0; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scansion .lit { animation: none; transition: none; }
+  .scansion:not(.scansion-det) .S .lit { opacity: 0.6; }
+  .scansion svg { animation: scansion-breathe 2.4s ease-in-out infinite alternate; }
+}
+@keyframes scansion-breathe { to { opacity: 0.6; } }
+/* ---- end of copy. Demo-only: the reduced-motion block again, behind a toggle. ---- */
+.rm .scansion .lit { animation: none; transition: none; }
+.rm .scansion:not(.scansion-det) .S .lit { opacity: 0.6; }
+.rm .scansion svg { animation: scansion-breathe 2.4s ease-in-out infinite alternate; }
+
+/* ---- page ---- */
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--main-bg); color: var(--text);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+}
+main { max-width: 980px; margin: 0 auto; padding: 40px 16px 64px; }
+h1, h2 { font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif; font-weight: 400; }
+h1 { font-size: 30px; margin: 0 0 4px; }
+h2 { font-size: 19px; margin: 40px 0 12px; }
+.lede { color: var(--muted); margin: 0 0 24px; max-width: 60ch; }
+.controls {
+  display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center;
+  padding: 14px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel);
+  position: sticky; top: 8px; z-index: 1;
+}
+.controls label { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; }
+.controls output { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 3.5em; }
+.controls input[type=range] { width: 110px; accent-color: var(--accent); }
+.controls input[type=checkbox] { accent-color: var(--accent); }
+.seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 7px; overflow: hidden; }
+.seg button { font: inherit; color: inherit; background: none; border: 0; padding: 4px 12px; cursor: pointer; }
+.seg button[aria-pressed=true] { background: var(--accent); color: var(--accent-fg); }
+.matrix { width: 100%; border-collapse: collapse; }
+.matrix th { font-weight: 500; font-size: 12px; color: var(--muted); text-align: left; padding: 8px 12px; }
+.matrix td { padding: 18px 12px; border-top: 1px solid var(--border); vertical-align: middle; }
+.matrix td:first-child { width: 150px; }
+.meter-name { display: block; font-family: 'Iowan Old Style', Palatino, Georgia, serif; font-size: 16px; }
+.meter-feet { color: var(--muted); font-size: 12px; letter-spacing: 0.04em; }
+.scroll { overflow-x: auto; }
+.context { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.card { border: 1px solid var(--border); border-radius: 10px; background: var(--canvas); padding: 20px; min-height: 160px; }
+.card h3 { margin: 0 0 14px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.btn {
+  font: inherit; font-size: 13px; color: inherit; background: var(--canvas); border: 1px solid var(--border);
+  border-radius: 6px; padding: 8px 14px; min-width: 120px; cursor: pointer;
+}
+.btn.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.btn.primary .scansion { --scansion-ink: var(--accent-fg); --scansion-accent: var(--accent-fg); }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.center { display: grid; place-items: center; min-height: 120px; gap: 10px; text-align: center; }
+.caption { font-family: 'Iowan Old Style', Palatino, Georgia, serif; color: var(--muted); margin: 0; }
+.tuning { border-left: 2px solid var(--border-strong); padding-left: 16px; max-width: 70ch; }
+.tuning dt { font-family: var(--mono, ui-monospace, Menlo, monospace); font-size: 13px; margin-top: 12px; }
+.tuning dd { margin: 2px 0 0; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Scansion loader</h1>
+  <p class="lede">Dots are unstressed syllables, bars are stressed, and thin rules divide the feet. The pulse taps the meter out one line at a time, then rests and goes again.</p>
+
+  <div class="controls" role="group" aria-label="Demo controls">
+    <span class="seg" role="group" aria-label="Theme">
+      <button type="button" data-theme-btn="light" aria-pressed="true">Light</button>
+      <button type="button" data-theme-btn="dark" aria-pressed="false">Dark</button>
+    </span>
+    <label>Feet <input id="feet" type="range" min="1" max="6" step="1" value="4"><output for="feet">4</output></label>
+    <label>Cycle <input id="cycle" type="range" min="1.2" max="2.6" step="0.1" value="2.5"><output for="cycle">2.5s</output></label>
+    <label>Stress hold <input id="hold" type="range" min="1" max="2.5" step="0.05" value="2.3"><output for="hold">2.30</output></label>
+    <label><input id="det" type="checkbox"> Determinate</label>
+    <label>Progress <input id="progress" type="range" min="0" max="1" step="0.01" value="0.4" disabled><output for="progress">40%</output></label>
+    <label><input id="auto" type="checkbox" disabled> Auto-advance</label>
+    <label><input id="rm" type="checkbox"> Reduced motion</label>
+  </div>
+
+  <h2>Meters × sizes</h2>
+  <div class="scroll">
+    <table class="matrix">
+      <thead><tr><th scope="col">Meter</th><th scope="col">sm</th><th scope="col">md</th><th scope="col">lg</th></tr></thead>
+      <tbody id="matrix"></tbody>
+    </table>
+  </div>
+
+  <h2>In context</h2>
+  <div class="context">
+    <div class="card">
+      <h3>Inline, in buttons (sm, 2 feet)</h3>
+      <div class="row">
+        <button class="btn" type="button" data-loader="sm:iambic:2:Working"></button>
+        <button class="btn" type="button" data-loader="sm:trochaic:2:Comparing"></button>
+        <button class="btn primary" type="button" data-loader="sm:iambic:2:Please wait"></button>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Panel loading (md)</h3>
+      <div class="center" data-loader="md:dactylic:feet:Reading colors"></div>
+    </div>
+    <div class="card" style="grid-column: 1 / -1">
+      <h3>Full page (lg)</h3>
+      <div class="center" style="min-height: 200px">
+        <div data-loader="lg:iambic:feet:Opening your workspace"></div>
+        <p class="caption" aria-hidden="true">Opening your workspace…</p>
+      </div>
+    </div>
+  </div>
+
+  <h2>Tuning</h2>
+  <dl class="tuning">
+    <dt>--scansion-cycle (CSS, default 2.5s)</dt>
+    <dd>Tempo: one full line plus the rest at the end. The pulse shape stays fixed, so a line with more marks just taps faster. 1.8s feels brisk; 2.5s is the unhurried default.</dd>
+    <dt>STRESS_HOLD (src/lib/scansion.ts, default 2.3)</dt>
+    <dd>How much longer the DUM holds than the da before the next mark. 1 is a flat metronome; 2 or more is a heavy heartbeat lilt. The 3-beat REST next to it sets the breath before the loop.</dd>
+    <dt>Keyframe peaks (scansion.css)</dt>
+    <dd>scaleY(1.6) in scansion-s against scale(1.3) and 0.55 opacity in scansion-u. This is the stressed/unstressed contrast. Widen the gap for more weight on the DUM.</dd>
+  </dl>
+</main>
+
+<script>
+// Mirror of scansionMarks() in frontend/src/lib/scansion.ts and the markup in ScansionLoader.tsx.
+const METERS = { iambic: 'uS', trochaic: 'Su', anapestic: 'uuS', dactylic: 'Suu' }
+const REST = 3, STEP = 9, GAP = 6, PAD = 4
+const state = { feet: 4, hold: 2.3, det: false, progress: 0.4 }
+
+function scansionMarks(meter, feet) {
+  const foot = METERS[meter]
+  const pattern = [...foot.repeat(Math.max(1, feet))]
+  const hold = t => (t === 'S' ? state.hold : 1)
+  const total = pattern.reduce((sum, t) => sum + hold(t), REST)
+  let beat = 0, x = PAD
+  const marks = pattern.map((type, i) => {
+    if (i && i % foot.length === 0) x += GAP
+    const mark = { type, x, at: beat / total, foot: Math.floor(i / foot.length) }
+    beat += hold(type)
+    x += STEP
+    return mark
+  })
+  return { marks, width: x - STEP + PAD }
+}
+
+function loader(size, meter, feet, label) {
+  const { marks, width } = scansionMarks(meter, feet)
+  const det = state.det, p = det ? Math.min(Math.max(state.progress, 0), 1) : 0
+  const filled = Math.floor(p * marks.length)
+  const a11y = det
+    ? `role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(p * 100)}"`
+    : 'role="status" aria-live="polite"'
+  const body = marks.map((m, i) => {
+    const h = m.type === 'S' ? 12 : 4
+    const r = `x="${m.x - 2}" y="${12 - h / 2}" width="4" height="${h}" rx="2"`
+    const st = i < filled ? 'on' : det && i === filled ? 'lead' : ''
+    const div = i > 0 && m.foot !== marks[i - 1].foot
+      ? `<line x1="${m.x - (STEP + GAP) / 2}" x2="${m.x - (STEP + GAP) / 2}" y1="4" y2="20"/>` : ''
+    return `<g class="${m.type} ${st}" style="--at:${m.at}">${div}<rect ${r}/><rect ${r} class="lit"/></g>`
+  }).join('')
+  return `<span class="scansion scansion-${size}${det ? ' scansion-det' : ''}" ${a11y}>` +
+    `<svg viewBox="0 0 ${width} 24" aria-hidden="true" focusable="false">${body}</svg>` +
+    `<span class="scansion-label">${label}</span></span>`
+}
+
+const NAMES = { iambic: 'da-DUM', trochaic: 'DUM-da', anapestic: 'da-da-DUM', dactylic: 'DUM-da-da' }
+function render() {
+  document.getElementById('matrix').innerHTML = Object.keys(METERS).map(m =>
+    `<tr><td><span class="meter-name">${m[0].toUpperCase() + m.slice(1)}</span><span class="meter-feet">${NAMES[m]}</span></td>` +
+    ['sm', 'md', 'lg'].map(s => `<td>${loader(s, m, state.feet, 'Loading')}</td>`).join('') + '</tr>').join('')
+  for (const el of document.querySelectorAll('[data-loader]')) {
+    const [size, meter, feet, label] = el.dataset.loader.split(':')
+    el.innerHTML = loader(size, meter, feet === 'feet' ? state.feet : +feet, label)
+  }
+}
+
+// Determinate mode updates classes in place so the opacity transition on filled marks shows.
+function updateProgress() {
+  for (const root of document.querySelectorAll('.scansion-det')) {
+    const groups = root.querySelectorAll('g')
+    const filled = Math.floor(state.progress * groups.length)
+    groups.forEach((g, i) => {
+      g.classList.toggle('on', i < filled)
+      g.classList.toggle('lead', i === filled)
+    })
+    root.setAttribute('aria-valuenow', Math.round(state.progress * 100))
+  }
+}
+
+const $ = id => document.getElementById(id)
+const out = (id, v) => (document.querySelector(`output[for=${id}]`).textContent = v)
+document.querySelectorAll('[data-theme-btn]').forEach(b => b.addEventListener('click', () => {
+  document.documentElement.dataset.theme = b.dataset.themeBtn
+  document.querySelectorAll('[data-theme-btn]').forEach(o => o.setAttribute('aria-pressed', o === b))
+}))
+$('feet').addEventListener('input', e => { state.feet = +e.target.value; out('feet', state.feet); render() })
+$('hold').addEventListener('input', e => { state.hold = +e.target.value; out('hold', state.hold.toFixed(2)); render() })
+$('cycle').addEventListener('input', e => {
+  document.documentElement.style.setProperty('--scansion-cycle', `${e.target.value}s`)
+  out('cycle', `${(+e.target.value).toFixed(1)}s`)
+})
+$('det').addEventListener('change', e => {
+  state.det = e.target.checked
+  $('progress').disabled = $('auto').disabled = !state.det
+  if (!state.det) { $('auto').checked = false; stopAuto() }
+  render()
+})
+$('progress').addEventListener('input', e => { state.progress = +e.target.value; out('progress', `${Math.round(state.progress * 100)}%`); updateProgress() })
+let timer
+function stopAuto() { clearInterval(timer); timer = undefined }
+$('auto').addEventListener('change', e => {
+  if (!e.target.checked) return stopAuto()
+  timer = setInterval(() => {
+    state.progress = state.progress >= 1 ? 0 : Math.min(1, state.progress + 0.02)
+    $('progress').value = state.progress
+    out('progress', `${Math.round(state.progress * 100)}%`)
+    updateProgress()
+  }, 120)
+})
+$('rm').addEventListener('change', e => document.documentElement.classList.toggle('rm', e.target.checked))
+render()
+</script>
+</body>
+</html>

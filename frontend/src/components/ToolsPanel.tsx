@@ -17,6 +17,7 @@ import { useAnalysisActions, type Mode, type Scope } from '../lib/useAnalysisAct
 import { useSettings, type Lens } from '../settings'
 import { editorBridge, openRhymeEditor, useUI } from '../store'
 import { LineFocus } from './LineFocus'
+import { ScansionLoader } from './ScansionLoader'
 
 export type ToolId = 'critique' | 'analyze' | 'compare' | 'rhyme' | 'inspector' | 'settings'
 
@@ -56,7 +57,7 @@ function ScopeButtons({ mode, disabled, lineNumber }: { mode: Mode; disabled?: b
       disabled={disabled || !!pending || (scope !== 'song' && !selected.length)}
       onClick={() => run(mode, scope, selected)}
     >
-      {busy(scope) ? 'Working…' : label}
+      {busy(scope) ? <ScansionLoader size="sm" feet={2} meter={mode === 'compare' ? 'trochaic' : 'iambic'} label="Working" /> : label}
     </button>
   )
   return (
@@ -83,7 +84,7 @@ function AnalyzeSongButton({ label = 'Analyze whole song', lineNumber }: { label
   return (
     <>
       <button className="scope-btn wide" disabled={!!pending} onClick={() => run('analyze', lineNumber == null ? 'song' : 'selection', lineNumber == null ? undefined : [lineNumber])}>
-        {pending ? 'Working…' : label}
+        {pending ? <ScansionLoader size="sm" feet={2} label="Working" /> : label}
       </button>
       {error && <p className="tool-error">{error.message}</p>}
     </>

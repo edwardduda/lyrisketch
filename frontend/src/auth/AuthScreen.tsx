@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { ArrowRight, Mail, Music2 } from 'lucide-react'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
+import { ScansionLoader } from '../components/ScansionLoader'
 import { authMessage } from './messages'
 
 type Mode = 'login' | 'signup' | 'forgot' | 'check-email' | 'reset'
@@ -114,7 +115,7 @@ export function AuthScreen({ client, recovery, initialMessage, onRecoveryDone }:
               {currentMode !== 'reset' && <label>Email<input name="email" type="email" autoComplete="email" required maxLength={254} value={email} onChange={e => setEmail(e.target.value)} /></label>}
               {currentMode !== 'forgot' && <label>{currentMode === 'reset' ? 'New password' : 'Password'}<input aria-label={currentMode === 'reset' ? 'New password' : 'Password'} aria-describedby={currentMode === 'signup' ? 'password-hint' : undefined} name="password" type="password" autoComplete={currentMode === 'login' ? 'current-password' : 'new-password'} required minLength={currentMode === 'login' ? undefined : 8} value={password} onChange={e => setPassword(e.target.value)} />{currentMode === 'signup' && <span id="password-hint" className="auth-hint">At least 8 characters</span>}</label>}
               {currentMode === 'login' && <button type="button" className="auth-link auth-forgot" onClick={() => changeMode('forgot')}>Forgot password?</button>}
-              <button className="auth-submit" type="submit">{busy ? 'Please wait…' : currentMode === 'signup' ? 'Create account' : currentMode === 'forgot' ? 'Send reset link' : currentMode === 'reset' ? 'Update password' : 'Sign in'}{!busy && <ArrowRight size={17} />}</button>
+              <button className="auth-submit" type="submit">{busy ? <ScansionLoader size="sm" feet={2} label="Please wait" /> : currentMode === 'signup' ? 'Create account' : currentMode === 'forgot' ? 'Send reset link' : currentMode === 'reset' ? 'Update password' : 'Sign in'}{!busy && <ArrowRight size={17} />}</button>
             </fieldset>
           </form>}
           {(currentMode === 'check-email' || canResend) && <button className="auth-link auth-resend" disabled={busy} onClick={resend}>Resend confirmation email</button>}

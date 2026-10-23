@@ -6,6 +6,7 @@ import { api } from '../api/client'
 import type { Draft } from '../api/types'
 import { sessionEpoch } from '../auth/session'
 import { useUI } from '../store'
+import { ScansionLoader } from './ScansionLoader'
 import './critique.css'
 
 const message = (e: unknown) => e instanceof Error ? e.message : 'The request could not be completed.'
@@ -46,7 +47,7 @@ function FeedbackForm({ critique, onSaved }: { critique: Critique; onSaved: (c: 
       </select></label>
       <label>What was unhelpful?<textarea required maxLength={4000} value={explanation} disabled={busy} onChange={e => { setExplanation(e.target.value); setSaved(false) }} /></label>
       <label>A better answer (optional)<textarea maxLength={10000} value={correction} disabled={busy} onChange={e => { setCorrection(e.target.value); setSaved(false) }} /></label>
-      <button className="scope-btn wide" disabled={busy || !category || !explanation.trim()}>{busy ? 'Saving…' : 'Save feedback'}</button>
+      <button className="scope-btn wide" disabled={busy || !category || !explanation.trim()}>{busy ? <ScansionLoader size="sm" feet={2} label="Saving" /> : 'Save feedback'}</button>
     </form>}
     {error && <p className="tool-error" role="alert">{error}</p>}
     {saved && <p className="tool-success" role="status">Feedback saved.</p>}
@@ -128,7 +129,7 @@ export function CritiquePanel({ draft }: { draft: Draft }) {
     {config.data?.batch_enabled && <p className="tool-hint">Some critiques use a queue and can take up to 24 hours. You can close the app and return to history later.</p>}
     <button className="scope-btn wide" disabled={!config.data?.available || !text.trim() || text.length > 20000 || running || !!revision || consentBusy} onClick={() => void generate()}>Get critique</button>
     {text.length > 20000 && <p className="tool-error">Select at most 20,000 characters.</p>}
-    {running && <p role="status">{started ? `Submitting critique… ${elapsed}s` : 'A critique is running. History updates automatically.'}</p>}
+    {running && <p role="status"><span aria-hidden="true"><ScansionLoader size="sm" feet={2} meter="dactylic" label="" /></span> {started ? `Submitting critique… ${elapsed}s` : 'A critique is running. History updates automatically.'}</p>}
     {queued > 0 && <p role="status">{queued} queued critique{queued === 1 ? '' : 's'}. History updates automatically; you can return later.</p>}
     {error && <p className="tool-error" role="alert">{error}</p>}
     <div className="critique-history">

@@ -486,16 +486,6 @@ select {
   margin: 6px 4px;
 }
 
-.spin {
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 /* ---------- lyric editor ---------- */
 
 .editor-wrap {

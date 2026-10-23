@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { useEffect, useState } from 'react'
 import App from '../App'
+import { ScansionLoader } from '../components/ScansionLoader'
 import { api } from '../api/client'
 import { applySettings } from '../settings'
 import { editorBridge, resetWorkspace, useUI } from '../store'
@@ -160,7 +161,7 @@ export default function Auth() {
   }
 
   if (error) return <main className="auth-loading"><div><h1>Unable to open your workspace</h1><p role="alert">{error}</p><button className="primary-btn" onClick={() => { setError(''); setInitialized(false); setAccount(null); setClient(null); setAttempt(value => value + 1) }}>Try again</button></div></main>
-  if (!initialized || !client || (session && !recovery && !account)) return <main className="auth-loading" role="status">Opening LyriSketch…</main>
+  if (!initialized || !client || (session && !recovery && !account)) return <main className="auth-loading"><div><ScansionLoader size="lg" label="Opening LyriSketch" /><p className="auth-loading-caption" aria-hidden="true">Opening LyriSketch…</p></div></main>
   if (!session || recovery) return <AuthScreen key={`${recovery}:${message}`} client={client} recovery={recovery} initialMessage={message} onRecoveryDone={finishRecovery} />
   return <Workspace key={`${account!.id}:${sessionEpoch()}`} account={account!} client={client} />
 }
