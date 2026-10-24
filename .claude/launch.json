@@ -37,6 +37,19 @@
         "docs"
       ],
       "port": 8765
+    },
+    {
+      "name": "qa",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "frontend",
+        "run",
+        "test:critique:browser"
+      ],
+      "port": 5174,
+      "url": "http://127.0.0.1:5174",
+      "comment": "Full app on in-memory data with the real Worker analyzer and fake AI. Open /e2e/critique.html."
     }
   ]
 }

@@ -1,0 +1,389 @@
+/*
+ * Homepage hero (Hero.tsx, LyricSheet.tsx). The lyric sheet is a small replica of the editor, so
+ * it uses the app's theme tokens from themes.css directly and follows light, dark and custom
+ * themes. Sizes and treatments mirror index.css: .lyric-doc, .seg, .seg.rhyme-end::after,
+ * .lyric-line.inspected, .scope-btn, .tool-success and the line inspector. Class names here are
+ * prefixed (sheet-, ins-) because index.css is global: reusing .seg or .lyric-line would pick up
+ * the real editor's styles.
+ *
+ * The unanimated CSS is the finished state (analysis shown, last line inspected): GSAP hides
+ * layers and brings them back, so reduced motion (no timeline) shows the result. Animated
+ * elements carry no CSS transform of their own, since GSAP owns it.
+ */
+/* Fonts and radius for anything hero-styled; .hero-scope lends them to other pages (sign-in). */
+.hero, .hero-scope {
+  --hero-serif: var(--serif, 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif);
+  --hero-sans: var(--sans, 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif);
+  --hero-mono: var(--mono, ui-monospace, 'SF Mono', Menlo, monospace);
+  --hero-radius: var(--radius, 10px);
+}
+.hero {
+  position: relative;
+  overflow: hidden;
+  background: var(--app-bg);
+  color: var(--text);
+  font-family: var(--hero-sans);
+  padding: 56px 16px 64px;
+}
+
+/* ---- layout ---- */
+.hero-inner {
+  position: relative;
+  max-width: 1120px;
+  margin: 0 auto;
+  display: grid;
+  gap: 40px;
+}
+.hero-title {
+  margin: 0;
+  font-family: var(--hero-serif);
+  font-size: clamp(34px, 6vw, 58px);
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.hero-sub {
+  margin: 16px 0 0;
+  font-size: clamp(16px, 2vw, 19px);
+  line-height: 1.45;
+  color: var(--muted);
+}
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  margin-top: 28px;
+}
+/* Same treatment as the app's primary action (.share-btn). */
+.hero-cta {
+  display: inline-block;
+  padding: 11px 22px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.hero-cta:hover { filter: brightness(1.12); }
+.hero-link {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+  text-decoration-color: var(--border-strong);
+}
+.hero-link:hover { text-decoration-color: currentColor; }
+:is(.hero, .hero-scope) :is(.hero-cta, .hero-link, .sheet-btn, .sheet-body):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.hero-desk { min-width: 0; }
+
+@media (min-width: 900px) {
+  .hero { padding: 104px 32px 120px; }
+  .hero-inner {
+    grid-template-columns: minmax(0, 1fr) minmax(440px, 540px);
+    align-items: center;
+    gap: 64px;
+  }
+}
+
+/* ---- staff lines ---- */
+.hero-staves { position: absolute; inset: 0; pointer-events: none; }
+.hero-staff {
+  position: absolute;
+  left: 0;
+  width: calc(100% + 360px);
+  height: 37px;
+  animation: hero-staff-drift linear infinite;
+}
+.hero-staff line { stroke: color-mix(in oklab, currentColor 7%, transparent); stroke-width: 1; }
+@keyframes hero-staff-drift { to { transform: translateX(-360px); } }
+
+/* ---- the editor card ---- */
+/* A size container, so the lyrics scale with the card rather than the viewport. */
+.lyric-sheet { position: relative; margin: 0 auto; max-width: 540px; container-type: inline-size; }
+.sheet-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.sheet-card {
+  position: relative;
+  color: var(--text);
+  background: var(--canvas);
+  border: 1px solid var(--border);
+  border-radius: var(--hero-radius);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 18px 40px -18px var(--shadow);
+}
+.sheet-body { padding: 14px 14px 30px; border-radius: var(--hero-radius); }
+@media (min-width: 480px) { .sheet-body { padding: 16px 18px 32px; } }
+
+.sheet-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 32px;
+}
+/* Mirrors .scope-btn; the loader swaps in for the label while it runs, as in the Analyze and
+   Compare tools. Analyze and Compare share one slot and cross-fade. */
+.sheet-actions { display: grid; justify-items: end; }
+.sheet-action {
+  grid-area: 1 / 1;
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--canvas);
+  font-size: 13px;
+  color: var(--text);
+}
+.sheet-action > * { grid-area: 1 / 1; }
+/* Positioned so they paint above the pressed-state overlay. */
+.sheet-action-label, .sheet-pulse { position: relative; }
+.sheet-action-label { display: inline-flex; align-items: center; gap: 6px; }
+.sheet-action-on {
+  position: absolute;
+  inset: -1px;
+  border: 1px solid var(--border-strong);
+  border-radius: inherit;
+  background: var(--tool-bg);
+  opacity: 0;
+}
+.sheet-pulse { opacity: 0; display: inline-flex; }
+.has-rewrite .sheet-action:first-child { opacity: 0; }
+
+.sheet-statuses { display: grid; justify-items: end; min-height: 18px; margin: 4px 0 10px; }
+.sheet-status { grid-area: 1 / 1; font-size: 12.5px; color: var(--good); text-align: right; }
+.has-rewrite .sheet-status:first-child { opacity: 0; }
+
+/* ---- lyrics, as .lyric-doc ---- */
+.sheet-lines {
+  position: relative;
+  text-align: center;
+  font-size: clamp(14px, 4.1cqi, 19px);
+  line-height: 1.45;
+}
+.sheet-line {
+  position: relative;
+  margin: 0;
+  padding: 1px 0 2px;
+  white-space: nowrap;
+}
+.sheet-line + .sheet-line { margin-top: 2px; }
+.sheet-drafts { display: grid; }
+.sheet-draft { grid-area: 1 / 1; }
+.has-rewrite .sheet-draft.is-scaffold { opacity: 0; }
+.sheet-line.section-header { color: var(--muted); }
+.sheet-lines ::selection { background: color-mix(in oklab, var(--accent) 22%, transparent); }
+
+.sheet-hl {
+  position: absolute;
+  inset: 0;
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--accent) 7%, transparent);
+  box-shadow: -4px 0 0 color-mix(in oklab, var(--accent) 65%, transparent);
+}
+.sheet-line:not(.is-lit) .sheet-hl { opacity: 0; }
+
+.sheet-seg { position: relative; padding-bottom: 1px; }
+.sheet-rest, .sheet-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: var(--seg-width, 2.5px);
+  transform-origin: 0 50%;
+}
+.sheet-rest { background: var(--sheet-rest, var(--seg-weak)); }
+.sheet-band.is-good { background: var(--good); }
+.sheet-band.is-fair { background: var(--fair); }
+.sheet-band.is-poor { background: var(--poor); }
+.sheet-line:not(.is-lit) .sheet-band { opacity: 0; }
+
+.sheet-chip, .ins-letter {
+  --chip-fg: oklch(var(--chip-fg-l, 0.5) var(--chip-c, 0.11) var(--hue, 200));
+  --chip-bg: oklch(var(--chip-bg-l, 0.94) var(--chip-bg-c, 0.035) var(--hue, 200));
+  color: var(--chip-fg);
+  background: var(--chip-bg);
+  font-family: var(--hero-sans);
+  font-weight: 600;
+  text-align: center;
+  user-select: none;
+}
+.sheet-chip {
+  position: absolute;
+  left: calc(100% + 10px);
+  top: calc(50% - 9px);
+  width: 20px;
+  height: 18px;
+  line-height: 18px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-style: normal;
+  opacity: 0.6;
+}
+.sheet-line.is-lit .sheet-chip { opacity: 1; }
+
+.sheet-cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1.5px;
+  height: 1.15em;
+  margin-top: 0.1em;
+  opacity: 0;
+  pointer-events: none;
+}
+.sheet-cursor > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  animation: sheet-blink 1.05s steps(1, end) infinite;
+}
+@keyframes sheet-blink { 50% { opacity: 0; } }
+
+/* ---- draft strip, as .draft-tab ---- */
+.sheet-strip { display: flex; justify-content: center; gap: 10px; margin-top: 18px; }
+.sheet-tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  width: 104px;
+  padding: 6px 8px 5px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--canvas);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.sheet-tab-name { display: flex; align-items: center; gap: 4px; }
+.sheet-tab-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--border-strong); }
+.sheet-tab-on { position: absolute; inset: -1px; border: 2px solid var(--text); border-radius: 6px; }
+.has-rewrite .sheet-tab:first-child .sheet-tab-on { opacity: 0; }
+
+.sheet-controls {
+  position: absolute;
+  left: 14px;
+  top: 17px;
+  display: flex;
+  gap: 6px;
+}
+@media (min-width: 480px) { .sheet-controls { left: 18px; top: 19px; } }
+.sheet-btn {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.sheet-btn:hover, .sheet-btn[aria-pressed='true'] { color: var(--text); border-color: var(--border-strong); }
+
+/* ---- floating panels, as the Tools panel. They overlap only the card's bottom padding and
+   share one slot, so the taller one reserves the space. ---- */
+.sheet-panels { display: grid; justify-items: end; margin-top: -14px; }
+.sheet-panel {
+  grid-area: 1 / 1;
+  align-self: start;
+  position: relative;
+  width: min(340px, calc(100% - 28px));
+  padding: 14px 16px 12px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--hero-radius);
+  box-shadow: 0 12px 32px var(--shadow);
+  font-size: 13px;
+}
+@media (min-width: 900px) { .sheet-panels { margin-right: -36px; } }
+.has-rewrite .sheet-inspector { opacity: 0; }
+.ins-head { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; margin-bottom: 10px; }
+.ins-panes { display: grid; }
+.inspector-pane { grid-area: 1 / 1; }
+.inspector-pane:not(.is-last) { opacity: 0; }
+.ins-loc { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+.ins-loc strong { font-size: 12.5px; font-weight: 600; }
+.ins-loc span { font-size: 11px; color: var(--muted); }
+.ins-text { margin: 0 0 10px; font-size: 14px; font-style: italic; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ins-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.ins-stats > div { display: flex; flex-direction: column; min-width: 0; }
+.ins-value { font-size: 16px; font-weight: 600; line-height: 1.3; }
+.ins-value.cap { text-transform: capitalize; }
+.ins-label { font-size: 11px; color: var(--muted); }
+.ins-letter {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 11px;
+}
+.ins-pattern {
+  display: block;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--canvas);
+  font-family: var(--hero-mono);
+  font-size: 12.5px;
+  letter-spacing: 1px;
+  white-space: nowrap;
+}
+
+/* Compare panel: the pair table, Fit-to-scaffold meters and notes from the Compare tool. */
+.cmp-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-bottom: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--canvas);
+}
+.cmp-col { min-width: 0; }
+.cmp-col + .cmp-col { border-left: 1px solid var(--border-strong); }
+.cmp-label { display: block; margin-bottom: 2px; color: var(--muted); font-size: 9.5px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; }
+.cmp-head { padding: 6px 10px; background: var(--tool-bg); font-size: 12px; font-weight: 500; }
+.cmp-text { margin: 0; padding: 8px 10px; min-height: 3.5em; font-family: var(--hero-serif); font-size: 14px; line-height: 1.3; }
+.cmp-row { display: flex; align-items: baseline; gap: 6px; padding: 5px 10px; border-top: 1px solid var(--border); font-size: 12px; }
+.cmp-row .cmp-label { margin: 0; }
+.cmp-block { margin: 2px 0 4px; font-size: 12.5px; font-weight: 600; }
+.cmp-meter { display: grid; grid-template-columns: 62px 1fr 24px; align-items: center; gap: 8px; margin: 3px 0; font-size: 12px; }
+.cmp-meter-label { color: var(--muted); }
+.cmp-track { height: 6px; border-radius: 3px; background: var(--canvas); overflow: hidden; }
+.sheet-meter-fill { display: block; height: 100%; border-radius: 3px; transform-origin: 0 50%; }
+.sheet-meter-fill.is-good { background: var(--good); }
+.sheet-meter-fill.is-fair { background: var(--fair); }
+.sheet-meter-fill.is-poor { background: var(--poor); }
+.cmp-meter-value { text-align: right; font-variant-numeric: tabular-nums; }
+.cmp-notes { margin: 8px 0 0; padding: 0; list-style: none; font-size: 12px; }
+.sheet-note { position: relative; padding: 2px 0 2px 14px; line-height: 1.4; }
+.sheet-note::before { content: ''; position: absolute; left: 0; top: 7px; width: 7px; height: 7px; border-radius: 50%; }
+.sheet-note.is-ok::before { background: var(--good); }
+.sheet-note.is-warn::before { background: var(--fair); }
+.sheet-note.is-bad::before { background: var(--poor); }
+
+/* Narrow cards (phones) keep the compare panel short: the fit bars and the main note carry it. */
+@container (max-width: 440px) {
+  .cmp-pair, .sheet-note:not(:first-child) { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-staff, .sheet-cursor > span { animation: none; }
+}

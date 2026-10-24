@@ -1,14 +1,13 @@
-.auth-page { min-height: 100dvh; display: grid; grid-template-columns: minmax(320px, 46%) minmax(0, 1fr); background: var(--main-bg); }
-.auth-story { padding: 42px clamp(28px, 5vw, 88px); background: var(--sidebar-bg, #2e4a4c); color: #f5f2e8; display: flex; flex-direction: column; min-height: 100dvh; }
-.auth-brand { display: inline-flex; gap: 10px; align-items: center; color: inherit; font: 25px var(--serif); text-decoration: none; align-self: flex-start; }
-.auth-story-copy { margin: auto 0; padding: 70px 0; }
-.auth-eyebrow { font-size: 11px; text-transform: uppercase; letter-spacing: .15em; line-height: 1.6; opacity: .8; }
-.auth-story h1 { font: normal clamp(40px, 4.4vw, 67px)/1.12 var(--serif); letter-spacing: -.035em; margin: 22px 0; }
-.auth-story-copy > p:last-of-type { line-height: 1.9; font-size: 15px; opacity: .83; }
-.auth-lines { margin-top: 42px; display: grid; gap: 13px; max-width: 270px; }
-.auth-lines i { display: block; height: 1px; background: currentColor; opacity: .15; }
-.auth-lines i:nth-child(2) { width: 80%; }.auth-lines i:nth-child(4) { width: 60%; }
-.auth-story-foot { font: italic 14px/1.5 var(--serif); opacity: .7; }
+.auth-page { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(360px, 1fr); background: var(--main-bg); }
+.auth-story { position: relative; overflow: hidden; padding: 42px clamp(28px, 5vw, 88px); background: var(--sidebar-bg, #2e4a4c); color: #f5f2e8; display: flex; flex-direction: column; min-height: 100dvh; min-width: 0; }
+.auth-brand { position: relative; display: inline-flex; gap: 10px; align-items: center; color: inherit; font: 25px var(--serif); text-decoration: none; align-self: flex-start; }
+/* The landing hero (components/hero) on the dark story panel; the editor card keeps app colors. */
+.auth-hero { position: relative; margin: auto 0; padding: 56px 0 40px; display: grid; gap: 40px; max-width: 600px; width: 100%; }
+.auth-hero .hero-title { font-size: clamp(36px, 4.4vw, 58px); }
+.auth-hero .hero-sub { color: inherit; opacity: .78; }
+.auth-hero .hero-cta { background: #f5f2e8; color: var(--sidebar-bg, #1e2a2d); }
+.auth-hero .hero-link { color: inherit; font-size: 15px; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
+.auth-hero .lyric-sheet { margin: 0; }
 .auth-panel { display: flex; align-items: center; justify-content: center; padding: 52px 32px; min-width: 0; }
 .auth-card { width: 100%; max-width: 380px; }
 .auth-card h2 { margin: 0 0 12px; font: normal 34px/1.2 var(--serif); letter-spacing: -.02em; }
@@ -38,8 +37,9 @@
 .account-error button { margin-left: 14px; font-size: 22px; }
 @media (max-width: 760px) {
   .auth-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
-  .auth-story { min-height: auto; padding: 22px 26px; }
-  .auth-brand { font-size: 23px; }.auth-story-copy, .auth-story-foot { display: none; }
+  .auth-story { min-height: auto; padding: 22px 16px 36px; }
+  .auth-brand { font-size: 23px; }
+  .auth-hero { padding: 32px 0 0; gap: 32px; }
   .auth-panel { padding: 42px 26px; align-items: flex-start; }
   .auth-card h2 { font-size: 31px; }
 }
