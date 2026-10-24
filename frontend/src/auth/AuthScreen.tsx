@@ -1,8 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { ArrowRight, Mail, Music2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ScansionLoader } from '../components/ScansionLoader'
+import { HeroCopy, Staves } from '../components/hero/Hero'
+import { LyricSheet } from '../components/hero/LyricSheet'
 import { authMessage } from './messages'
 
 type Mode = 'login' | 'signup' | 'forgot' | 'check-email' | 'reset'
@@ -32,6 +34,15 @@ export function AuthScreen({ client, recovery, initialMessage, onRecoveryDone }:
     setError('')
     setPassword('')
     setCanResend(false)
+  }
+
+  // The hero's actions switch the form and move focus to it (which also scrolls it into view on phones).
+  const cardRef = useRef<HTMLDivElement>(null)
+  const [focusRequest, setFocusRequest] = useState(0)
+  useEffect(() => { if (focusRequest) cardRef.current?.querySelector('input')?.focus() }, [focusRequest])
+  function openForm(next: Mode) {
+    changeMode(next)
+    setFocusRequest(n => n + 1)
   }
 
   async function resend() {
@@ -94,13 +105,21 @@ export function AuthScreen({ client, recovery, initialMessage, onRecoveryDone }:
   const title = currentMode === 'signup' ? 'Create your account' : currentMode === 'forgot' ? 'Reset your password' : currentMode === 'check-email' ? 'Check your email' : currentMode === 'reset' ? 'Choose a new password' : 'Welcome back'
   return (
     <main className="auth-page">
-      <section className="auth-story" aria-label="LyriSketch">
+      <section className="auth-story hero-scope" aria-label="LyriSketch">
+        <Staves />
         <a className="auth-brand" href="/" aria-label="LyriSketch home"><Music2 size={26} /> LyriSketch</a>
-        <div className="auth-story-copy"><p className="auth-eyebrow">A little structure. More possibility.</p><h1>Make room<br />for your next verse.</h1><p>Your lyrics, drafts, and ideas.<br />A quiet place to bring them together.</p><div className="auth-lines" aria-hidden="true"><i /><i /><i /><i /></div></div>
-        <span className="auth-story-foot">A workspace for the words only you can write.</span>
+        <div className="auth-hero">
+          <HeroCopy>
+            {!recovery && <>
+              <button type="button" className="hero-cta" disabled={busy} onClick={() => openForm('signup')}>Start writing</button>
+              <button type="button" className="hero-link" disabled={busy} onClick={() => openForm('login')}>I already have an account</button>
+            </>}
+          </HeroCopy>
+          <LyricSheet />
+        </div>
       </section>
       <section className="auth-panel" aria-labelledby="auth-title">
-        <div className="auth-card">
+        <div className="auth-card" ref={cardRef}>
           {currentMode === 'check-email' && <Mail className="auth-mail" size={30} />}
           <h2 id="auth-title">{title}</h2>
           <p className="auth-subtitle">{currentMode === 'login' ? 'Sign in to your lyric workspace.' : currentMode === 'signup' ? 'Start a space of your own.' : currentMode === 'forgot' ? 'We’ll email you a link to get back in.' : currentMode === 'reset' ? 'Use at least eight characters.' : `Confirm ${email} to open your workspace.`}</p>

@@ -18,6 +18,8 @@ vi.mock('../App', () => ({ default: function TestWorkspace() {
   return <div>Workspace for {account.email}<button onClick={() => void signOut()}>Log out</button></div>
 } }))
 vi.mock('../settings', () => ({ applySettings: () => () => {} }))
+// The landing hero's animated lyric sheet is covered by its own tests.
+vi.mock('../components/hero/LyricSheet', () => ({ LyricSheet: () => null }))
 import Auth from './Auth'
 
 const session = (id: string): Session => ({ access_token: id, user: { id, email: `${id}@example.test` } }) as Session

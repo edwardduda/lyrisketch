@@ -5,6 +5,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { AuthScreen } from './AuthScreen'
 
+// The landing hero's animated lyric sheet is covered by its own tests.
+vi.mock('../components/hero/LyricSheet', () => ({ LyricSheet: () => null }))
+
 const auth = {
   signUp: vi.fn(), signInWithPassword: vi.fn(), resend: vi.fn(),
   resetPasswordForEmail: vi.fn(), updateUser: vi.fn(), signOut: vi.fn(),

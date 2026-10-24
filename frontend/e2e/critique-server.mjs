@@ -26,6 +26,8 @@ function rpc(service, action, data, actor = alice) {
       await db.query("select set_config('request.jwt.claim.sub', $1, true)", [actor])
       const result = service === 'batch'
         ? await db.query('select public.songcraft_critique_batch($1,$2) as result', [action, data])
+        : service === 'commit'
+        ? await db.query('select public.songcraft_commit_analysis($1,$2) as result', [actor, data])
         : service === 'archive'
         ? await db.query('select public.songcraft_critique_archive($1,$2) as result', [action, data.event_id ?? null])
         : await db.query(service ? 'select public.songcraft_critique($1,$2,$3) as result' : 'select public.songcraft_api($1,$2) as result', service ? [action, actor, data] : [action, data])
@@ -80,6 +82,10 @@ const fetcher = async (input, init) => {
   }
   const data = JSON.parse(init.body)
   if (url.pathname.endsWith('/songcraft_critique_batch')) return Response.json(await rpc('batch', data.action, data.data))
+  if (url.pathname.endsWith('/songcraft_commit_analysis')) {
+    try { return Response.json(await rpc('commit', null, data.data, data.actor_user_id)) }
+    catch (e) { return Response.json({ code: e.code, message: e.message }, { status: 400 }) }
+  }
   if (url.pathname.endsWith('/songcraft_critique_archive')) return Response.json(await rpc('archive', data.action, data))
   try { return Response.json(await rpc(String(input).endsWith('/songcraft_critique'), data.action, data.data, data.actor_user_id || alice)) }
   catch (e) { return Response.json({ code: e.code, message: e.message }, { status: 400 }) }
