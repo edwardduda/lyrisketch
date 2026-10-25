@@ -221,7 +221,9 @@ The frontend and Worker share types/validation in `frontend/shared/critique.ts`.
 Limits: 20,000 lyric characters; 2,000 question; 4,000 explanation; 10,000 correction.
 The preview captures exact partial-line selections, including unsaved edits. It
 clears on draft/account changes and is disabled during revision preview. Only the
-selection and question accompany the system prompt. Response rendering is plain
+selection, question and the Worker's scansion of that exact
+selection (per-line stress, syllables, meter and end-rhyme group) accompany the
+system prompt. Response rendering is plain
 text, never executable model HTML.
 
 Client-generated UUIDs make identical request/feedback retries idempotent. Reusing

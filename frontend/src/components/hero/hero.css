@@ -129,36 +129,26 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  height: 32px;
+  min-height: 32px;
 }
-/* Mirrors .scope-btn; the loader swaps in for the label while it runs, as in the Analyze and
-   Compare tools. Analyze and Compare share one slot and cross-fade. */
+/* Same box as .scope-btn in index.css, so it matches the editor's button at rest and while it
+   runs. The label and the loader share one grid cell, so the size never changes; Analyze and
+   Compare share one slot and cross-fade. */
 .sheet-actions { display: grid; justify-items: end; }
 .sheet-action {
   grid-area: 1 / 1;
-  position: relative;
   display: grid;
   place-items: center;
-  height: 30px;
-  padding: 0 12px;
+  padding: 8px 12px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--canvas);
   font-size: 13px;
+  line-height: normal;
   color: var(--text);
 }
 .sheet-action > * { grid-area: 1 / 1; }
-/* Positioned so they paint above the pressed-state overlay. */
-.sheet-action-label, .sheet-pulse { position: relative; }
 .sheet-action-label { display: inline-flex; align-items: center; gap: 6px; }
-.sheet-action-on {
-  position: absolute;
-  inset: -1px;
-  border: 1px solid var(--border-strong);
-  border-radius: inherit;
-  background: var(--tool-bg);
-  opacity: 0;
-}
 .sheet-pulse { opacity: 0; display: inline-flex; }
 .has-rewrite .sheet-action:first-child { opacity: 0; }
 

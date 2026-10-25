@@ -5,7 +5,7 @@ import { handleApi } from './worker'
 import type { WorkerEnv } from './worker'
 import { archiveCritiqueLogs } from './critiqueLog'
 import { processCritiqueBatches } from './critiqueBatch'
-import { messagesFor, selectProvider } from './critique'
+import { messagesFor, scansionFor, selectProvider } from './critique'
 import type { Critique, CritiqueExport } from '../shared/critique'
 
 const db = new PGlite()
@@ -438,6 +438,17 @@ test('uniform selection handles boundary values without modulo bias', () => {
   expect(selectProvider(['a', 'b', 'c'], rng)).toBe('c')
   expect(rng).toHaveBeenCalledTimes(2)
   for (const n of [0, 1, 2, 3, 4, 5]) expect(selectProvider(['a', 'b', 'c'], () => n)).toBe(['a', 'b', 'c'][n % 3])
+})
+
+test('prompt carries scansion of the exact selection', () => {
+  const text = '[Verse]\nTook a deep breath in the mirror\nHe didn\'t like it when I wore high heels\nBut I do\n\n[Chorus]\nTurn the lock and put my headphones on\nHe always said he didn\'t get this song'
+  const lines = scansionFor(text)
+  expect(lines.map(l => l.section)).toEqual(['Verse', 'Verse', 'Verse', 'Chorus', 'Chorus'])
+  expect(lines[0]).toMatchObject({ text: 'Took a deep breath in the mirror', stress: 'TOOK a DEEP BREATH in the MIR-ror', pattern: '/ x / / x x / x', syllables: 8 })
+  expect(lines[2].meter).toMatch(/1 foot/)
+  expect(lines[4].rhyme).toBe('A (slant)')
+  const [, user] = messagesFor(text, 'rhythm', '')
+  expect(JSON.parse(user.content).scansion).toEqual(lines)
 })
 
 test('JSONL is automatically stored privately for requests, results, feedback and consent', async () => {

@@ -90,7 +90,6 @@ function Line({ line, index, typed, lit, focus }: { line: Pick<RewriteLine, 'tex
 function Action({ icon, label, loader }: { icon: ReactNode; label: string; loader: ReactNode }) {
   return (
     <span className="sheet-action">
-      <span className="sheet-action-on" />
       <span className="sheet-action-label">{icon}{label}</span>
       <span className="sheet-pulse">{loader}</span>
     </span>
