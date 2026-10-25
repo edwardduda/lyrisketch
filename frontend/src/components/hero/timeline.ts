@@ -38,6 +38,8 @@ export type Geometry = { chars: { left: number; right: number; top: number }[] }
 
 /** Chip opacity at rest and on hover, matching .seg.rhyme-end::after in the editor. */
 const CHIP_REST = 0.6
+/** Opacity of a running scope button, matching button:disabled in index.css. */
+const DISABLED = 0.45
 const SWAP = 0.35
 
 // Small seeded PRNG so the "uneven" typing rhythm is the same on every load and scrub.
@@ -102,18 +104,18 @@ export function buildHeroTimeline(root: HTMLElement, geo: Geometry, timing: Timi
   })
   tl.to(cursor, { opacity: 0, duration: 0.3 }, timing.type.end - 0.3)
 
-  // A button press: it dips, its label gives way to the loader, then the status note appears.
+  // Running a scope button, as in the editor: the button keeps its size, dims to the disabled
+  // look (button:disabled in index.css), and the loader replaces the label until it finishes.
   const press = (action: Element | undefined, status: Element | undefined, w: { start: number; end: number }) => {
     if (!action) return
     const aq = gsap.utils.selector(action)
     const done = w.end - 0.35
-    tl.to(action, { scale: 0.95, duration: 0.08, yoyo: true, repeat: 1, ease: 'power1.inOut' }, w.start)
-    tl.fromTo(aq('.sheet-action-on'), { opacity: 0 }, { opacity: 1, duration: 0.12 }, w.start)
-    tl.fromTo(aq('.sheet-action-label'), { opacity: 1 }, { opacity: 0, duration: 0.12 }, w.start + 0.05)
-    tl.fromTo(aq('.sheet-pulse'), { opacity: 0 }, { opacity: 1, duration: 0.15 }, w.start + 0.1)
-    tl.to(aq('.sheet-pulse'), { opacity: 0, duration: 0.15 }, done)
-    tl.to(aq('.sheet-action-label'), { opacity: 1, duration: 0.15 }, done)
-    tl.to(aq('.sheet-action-on'), { opacity: 0, duration: 0.2 }, done)
+    tl.to(action, { opacity: DISABLED, duration: 0.12 }, w.start)
+    tl.fromTo(aq('.sheet-action-label'), { opacity: 1 }, { opacity: 0, duration: 0.1 }, w.start)
+    tl.fromTo(aq('.sheet-pulse'), { opacity: 0 }, { opacity: 1, duration: 0.1 }, w.start)
+    tl.to(aq('.sheet-pulse'), { opacity: 0, duration: 0.1 }, done)
+    tl.to(aq('.sheet-action-label'), { opacity: 1, duration: 0.1 }, done)
+    tl.to(action, { opacity: 1, duration: 0.15 }, done)
     if (status) tl.fromTo(status, { opacity: 0, y: 3 }, { opacity: 1, y: 0, duration: 0.3, ease: 'power2.out' }, done)
   }
   const draw = (rests: Element[], w: { start: number; end: number }) => {
