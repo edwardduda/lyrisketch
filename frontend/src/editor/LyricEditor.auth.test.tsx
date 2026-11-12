@@ -25,10 +25,10 @@ const draft: Draft = { id: 1, song_id: 2, name: 'Draft', ordinal: 0, is_scaffold
 const session = (id: string) => ({ access_token: id, user: { id } }) as Session
 function mount() {
   const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(<QueryClientProvider client={cache}><LyricEditor draft={draft} /></QueryClientProvider>)
+  return Object.assign(render(<QueryClientProvider client={cache}><LyricEditor draft={draft} /></QueryClientProvider>), { cache })
 }
 function type(text: string) { act(() => { mock.text = text; mock.update() }) }
-beforeEach(() => { vi.useFakeTimers(); resetWorkspace(); setApiSession(session('alice')) })
+beforeEach(() => { vi.useFakeTimers(); resetWorkspace(); useUI.setState({ songId: draft.song_id, draftId: draft.id }); setApiSession(session('alice')) })
 afterEach(() => { setApiSession(null); cleanup(); vi.useRealTimers(); vi.restoreAllMocks() })
 
 test('text typed during an in-flight autosave is drained after the first save', async () => {
@@ -80,4 +80,18 @@ test('late save completion cannot update the next account’s save status', asyn
   useUI.setState({ saveStatus: 'dirty' })
   await act(async () => complete({ ...draft, content: 'private to alice' }))
   expect(useUI.getState().saveStatus).toBe('dirty')
+})
+
+test('late save completion updates its cache but not another draft’s status', async () => {
+  let complete!: (value: Draft) => void
+  vi.spyOn(api, 'saveDraft').mockImplementation(() => new Promise(done => { complete = done }))
+  const view = mount()
+  type('save the old draft')
+  await act(async () => { await vi.advanceTimersByTimeAsync(700) })
+  act(() => useUI.setState({ songId: 9, draftId: 10, saveStatus: 'dirty', savedAt: 'new timestamp' }))
+  view.unmount()
+  await act(async () => complete({ ...draft, content: 'save the old draft' }))
+  expect(useUI.getState().saveStatus).toBe('dirty')
+  expect(useUI.getState().savedAt).toBe('new timestamp')
+  expect(view.cache.getQueryData(['draft', draft.id])).toMatchObject({ content: 'save the old draft' })
 })

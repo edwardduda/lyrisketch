@@ -14,6 +14,8 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { QueryNotice } from './QueryNotice'
+import { ScansionLoader } from './ScansionLoader'
 import { api } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import { keys, useProjects, useSongs } from '../api/hooks'
@@ -28,13 +30,17 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const { account, signOut } = useAuth()
   const qc = useQueryClient()
   const { projectId, songId, selectProject, openSong, set } = useUI()
-  const { data: projects = [] } = useProjects()
+  const projectsQuery = useProjects()
+  const projects = projectsQuery.data ?? []
   const [projectsOpen, setProjectsOpen] = useState(true)
   const [searching, setSearching] = useState(false)
   const [query, setQuery] = useState('')
   const [debounced, setDebounced] = useState('')
   const [newProject, setNewProject] = useState<string | null>(null)
-  const { data: songs = [] } = useSongs(projectId, debounced)
+  const songsQuery = useSongs(projectId, debounced)
+  const songs = songsQuery.data ?? []
+  const searchPending = query.trim() !== debounced
+  const songsEnabled = projectId != null || !!debounced
   const { deleteSong, deleteProject } = useDelete()
   const { renameProject, moveSong } = useProjectActions()
   const [renaming, setRenaming] = useState<number | null>(null)
@@ -90,7 +96,9 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
           </button>
         </div>
         {projectsOpen && (
-          <ul className="project-list">
+          <ul className="project-list" aria-busy={projectsQuery.isPending}>
+            {(projectsQuery.isPending || projectsQuery.isError) && <li><QueryNotice query={projectsQuery} label="projects" /></li>}
+            {projectsQuery.isSuccess && !projects.length && <li className="empty-note">No projects yet</li>}
             {projects.map((p) => (
               <li
                 key={p.id}
@@ -214,7 +222,8 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
             onChange={(e) => setQuery(e.target.value)}
           />
         )}
-        <ul className="song-list">
+        <ul className="song-list" aria-busy={searchPending || (songsEnabled && songsQuery.isPending)}>
+          {searchPending ? <li className="empty-note"><ScansionLoader size="sm" label="Searching songs" /></li> : <>{songsEnabled && <li><QueryNotice query={songsQuery} label="songs" /></li>}
           {songs.map((s) => (
             <li key={s.id} className="row">
               <button
@@ -248,7 +257,7 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
               </span>
             </li>
           ))}
-          {!songs.length && <li className="empty-note">{debounced ? 'No matches' : 'No songs yet'}</li>}
+          {songsEnabled && songsQuery.isSuccess && !songs.length && <li className="empty-note">{debounced ? 'No matches' : 'No songs yet'}</li>}</>}
         </ul>
       </div>
 

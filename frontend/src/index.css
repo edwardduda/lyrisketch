@@ -2278,3 +2278,31 @@ button.breadcrumb:hover {
     font-size: 16px;
   }
 }
+
+/* Workspace navigation keeps its frame while only the document changes. */
+.canvas-state {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 40px 24px;
+  text-align: center;
+  color: var(--muted);
+}
+.workspace-reveal {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  animation: workspace-reveal 160ms ease-out;
+}
+.workspace-reveal > .editor-wrap { flex: 1; }
+@keyframes workspace-reveal { from { opacity: 0; } to { opacity: 1; } }
+.query-loading { display: inline-flex; align-items: center; min-height: 24px; }
+.draft-placeholder { visibility: hidden; }
+.revision-label .tool-error { margin: 0; }
+.sidebar .query-loading, .sidebar .scansion { --scansion-ink: var(--sidebar-fg); --scansion-accent: var(--sidebar-fg); }
+@media (prefers-reduced-motion: reduce) {
+  .workspace-reveal { animation: none; }
+}

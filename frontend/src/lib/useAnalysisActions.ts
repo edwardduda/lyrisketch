@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { sessionEpoch } from '../auth/session'
 import { api } from '../api/client'
 import { keys } from '../api/hooks'
 import type { DraftAnalysis, SongDetail } from '../api/types'
@@ -8,6 +9,16 @@ import { sectionLines } from './lyrics'
 
 export type Scope = 'selection' | 'section' | 'song'
 export type Mode = 'analyze' | 'compare'
+
+interface RunInput {
+  mode: Mode
+  scope: Scope
+  draftId: number | null
+  songId: number | null
+  epoch: number
+  flush: () => Promise<void>
+  line_numbers: number[] | null
+}
 
 interface RunResult {
   data: DraftAnalysis
@@ -39,33 +50,37 @@ export function useAnalysisActions() {
   const draftId = useUI((s) => s.draftId)
 
   const mutation = useMutation({
-    mutationFn: async ({ mode, scope, lineNumbers }: { mode: Mode; scope: Scope; lineNumbers?: number[] }): Promise<RunResult> => {
-      if (draftId == null) throw new Error('Open a draft first.')
-      await editorBridge.flush()
-      const text = editorBridge.getText() ?? ''
-      const selected = lineNumbers ?? useUI.getState().selectedLines
-      const line_numbers =
-        scope === 'song' ? null : scope === 'section' ? sectionLines(text, selected) : selected
-      const body = { draft_id: draftId, line_numbers }
+    mutationFn: async ({ mode, draftId: target, epoch, line_numbers, flush }: RunInput): Promise<RunResult> => {
+      if (target == null) throw new Error('Open a draft first.')
+      await flush()
+      if (epoch !== sessionEpoch()) throw new Error('Workspace changed.')
+      const body = { draft_id: target, line_numbers }
       const data = await (mode === 'analyze' ? api.analyze(body) : api.compare(body))
       return { data, summary: summarize(mode, data, line_numbers) }
     },
-    onSuccess: ({ data }, { mode }) => {
-      if (draftId == null) return
-      qc.setQueryData(keys.analysis(draftId), data)
+    onSuccess: ({ data }, { mode, draftId: target, songId, epoch }) => {
+      if (target == null || epoch !== sessionEpoch()) return
+      qc.setQueryData(keys.analysis(target), data)
       const ui = useUI.getState()
       if (mode === 'compare') {
-        useSettings.getState().set({ lens: 'auto' })
-        const scaffold = ui.songId == null ? undefined : qc.getQueryData<SongDetail>(keys.song(ui.songId))?.drafts.find(d => d.is_scaffold)
+        if (ui.draftId === target && ui.songId === songId) useSettings.getState().set({ lens: 'auto' })
+        const scaffold = songId == null ? undefined : qc.getQueryData<SongDetail>(keys.song(songId))?.drafts.find(d => d.is_scaffold)
         if (scaffold) qc.invalidateQueries({ queryKey: keys.analysis(scaffold.id) })
       }
     },
   })
 
+  const current = mutation.variables?.draftId === draftId && mutation.variables?.epoch === sessionEpoch()
   return {
-    run: (mode: Mode, scope: Scope, lineNumbers?: number[]) => mutation.mutate({ mode, scope, lineNumbers }),
-    pending: mutation.isPending ? mutation.variables : undefined,
-    error: mutation.error as Error | null,
-    summary: mutation.isSuccess ? mutation.data.summary : null,
+    run: (mode: Mode, scope: Scope, lineNumbers?: number[]) => {
+      const ui = useUI.getState()
+      const selected = lineNumbers ?? ui.selectedLines
+      const text = editorBridge.getText() ?? ''
+      mutation.mutate({ mode, scope, draftId: ui.draftId, songId: ui.songId, epoch: sessionEpoch(), flush: editorBridge.flush,
+        line_numbers: scope === 'song' ? null : scope === 'section' ? sectionLines(text, selected) : selected })
+    },
+    pending: current && mutation.isPending ? mutation.variables : undefined,
+    error: current ? mutation.error as Error | null : null,
+    summary: current && mutation.isSuccess ? mutation.data.summary : null,
   }
 }

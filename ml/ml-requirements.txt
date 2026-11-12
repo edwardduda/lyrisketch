@@ -3,4 +3,6 @@ scikit-learn
 matplotlib
 openpyxl
 pyarrow
+pyyaml
 torch
+tensorboard

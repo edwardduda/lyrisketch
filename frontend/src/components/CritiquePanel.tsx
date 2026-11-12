@@ -6,6 +6,8 @@ import { api } from '../api/client'
 import type { Draft } from '../api/types'
 import { sessionEpoch } from '../auth/session'
 import { useUI } from '../store'
+import { CritiqueResponse } from './CritiqueResponse'
+import { QueryNotice } from './QueryNotice'
 import { ScansionLoader } from './ScansionLoader'
 import './critique.css'
 
@@ -66,6 +68,9 @@ export function CritiquePanel({ draft }: { draft: Draft }) {
   const [elapsed, setElapsed] = useState(0)
   const [error, setError] = useState('')
   const [consentBusy, setConsentBusy] = useState(false)
+  const [olderBusy, setOlderBusy] = useState(false)
+  const olderInFlight = useRef(false)
+  const [olderError, setOlderError] = useState('')
   const [older, setOlder] = useState<Critique[]>([])
   const [more, setMore] = useState(true)
   const mounted = useRef(true)
@@ -111,16 +116,20 @@ export function CritiquePanel({ draft }: { draft: Draft }) {
     finally { if (sessionEpoch() === epoch && mounted.current) setConsentBusy(false) }
   }
   async function loadOlder() {
+    if (olderInFlight.current) return
+    olderInFlight.current = true; setOlderBusy(true); setOlderError('')
     try {
       const page = await api.critiques(draft.id, entries[entries.length - 1]?.created_at)
       if (mounted.current) { setOlder(v => [...v, ...page]); setMore(page.length === 50) }
-    } catch (e) { if (mounted.current) setError(message(e)) }
+    } catch (e) { if (mounted.current) setOlderError(message(e)) }
+    finally { olderInFlight.current = false; if (mounted.current) setOlderBusy(false) }
   }
   return <div className="critique-panel">
     <label>Critique focus<select value={focus} onChange={e => setFocus(e.target.value as Focus)}>{Object.entries(focuses).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
     <label>Selected lyrics<textarea className="critique-preview" readOnly value={revision ? '' : text} placeholder="Highlight lyrics in the editor to preview what will be sent." /></label>
     <label>Intent or question (optional)<textarea maxLength={2000} value={question} onChange={e => setQuestion(e.target.value)} /></label>
     <p className="tool-hint small">Your selected lyrics and question will be sent to an AI service and saved in your private critique history.</p>
+    {config.isPending && <QueryNotice query={config} label="critique settings" />}
     {config.data && <label className="critique-consent"><input type="checkbox" checked={config.data.consent} disabled={consentBusy} onChange={e => void consent(e.target.checked)} />Contribute new critiques and feedback to model training</label>}
     <p className="tool-hint small">Optional. Contributions include lyrics, questions, AI responses and ratings. Turning this off excludes your contributions from future training datasets.</p>
     {config.data?.message && <p className="tool-hint">{config.data.message}</p>}
@@ -132,17 +141,18 @@ export function CritiquePanel({ draft }: { draft: Draft }) {
     {running && <p role="status"><span aria-hidden="true"><ScansionLoader size="sm" feet={2} meter="dactylic" label="" /></span> {started ? `Submitting critique… ${elapsed}s` : 'A critique is running. History updates automatically.'}</p>}
     {queued > 0 && <p role="status">{queued} queued critique{queued === 1 ? '' : 's'}. History updates automatically; you can return later.</p>}
     {error && <p className="tool-error" role="alert">{error}</p>}
-    <div className="critique-history">
-      <label>Critique history<select value={selected ?? ''} onChange={e => setSelected(e.target.value || null)}><option value="">Choose a saved critique</option>{entries.map(c => <option key={c.id} value={c.id}>{new Date(c.created_at).toLocaleString()} · {focuses[c.input.focus]} · {c.status === 'pending' && c.delivery === 'batch' ? 'queued' : c.status}</option>)}</select></label>
+    <div className="critique-history" aria-busy={history.isPending || olderBusy}>
+      <QueryNotice query={history} label="critique history" />
+      <label>Critique history<select disabled={!history.data} value={selected ?? ''} onChange={e => setSelected(e.target.value || null)}><option value="">Choose a saved critique</option>{entries.map(c => <option key={c.id} value={c.id}>{new Date(c.created_at).toLocaleString()} · {focuses[c.input.focus]} · {c.status === 'pending' && c.delivery === 'batch' ? 'queued' : c.status}</option>)}</select></label>
       <button className="text-btn" onClick={() => { void history.refetch(); if (selected) void detail.refetch() }}>Refresh history</button>
-      {more && entries.length >= 50 && <button className="text-btn" onClick={() => void loadOlder()}>Load older critiques</button>}
-      {history.error && <p className="tool-error">{message(history.error)}</p>}
-      {detail.error && <p className="tool-error">{message(detail.error)}</p>}
+      {more && entries.length >= 50 && <button className="text-btn" disabled={olderBusy} onClick={() => void loadOlder()}>{olderBusy ? <ScansionLoader size="sm" feet={2} label="Loading older critiques" /> : 'Load older critiques'}</button>}
+      {olderError && <p className="tool-error" role="alert">{olderError} <button className="text-btn" disabled={olderBusy} onClick={() => void loadOlder()}>Retry older critiques</button></p>}
+      <QueryNotice query={detail} label="saved critique" enabled={!!selected} />
     </div>
-    {current && <article className="critique-result">
+    {current && <article className="critique-result" aria-busy={detail.isFetching}>
       <details><summary>Submitted input · {focuses[current.input.focus]}</summary><pre>{current.input.text}</pre>{current.input.question && <p>{current.input.question}</p>}</details>
       <p className="field-label">{current.status === 'completed' ? 'Critique' : current.status === 'pending' && current.delivery === 'batch' ? 'Queued · results can take up to 24 hours' : current.status}</p>
-      {current.response && <div className="critique-response">{current.response}</div>}
+      {current.response && <CritiqueResponse text={current.response} />}
       {current.error && <p className="tool-error">{current.error}</p>}
       {current.status === 'interrupted' && <p className="tool-hint">This request did not finish saving. It has not been regenerated.</p>}
       {current.response && ['completed', 'truncated'].includes(current.status) && <FeedbackForm key={current.id} critique={current} onSaved={c => { qc.setQueryData(['critique', c.id], c); void history.refetch() }} />}

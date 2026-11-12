@@ -40,6 +40,8 @@ export const LyricEditor = memo(function LyricEditor({ draft }: { draft: Draft }
   const runRef = useRef(run)
   const timer = useRef<number | undefined>(undefined)
   const pending = useRef<string | null>(null)
+  const saveFailed = useRef(false)
+  const isActiveDraft = () => useUI.getState().draftId === draft.id && useUI.getState().songId === draft.song_id
   const inFlight = useRef<Promise<void> | null>(null)
   const identity = useRef({ userId: currentUserId(), epoch: sessionEpoch() })
   const ownsSession = () => identity.current.userId === currentUserId() && identity.current.epoch === sessionEpoch()
@@ -49,25 +51,27 @@ export const LyricEditor = memo(function LyricEditor({ draft }: { draft: Draft }
     if (!ownsSession()) return
     if (inFlight.current) {
       await inFlight.current
-      if (ownsSession() && pending.current != null && useUI.getState().saveStatus !== 'error') await saveRef.current()
+      if (ownsSession() && pending.current != null && !saveFailed.current) await saveRef.current()
       return
     }
     const content = pending.current
     if (content == null) return
     pending.current = null
-    set({ saveStatus: 'saving' })
+    saveFailed.current = false
+    if (isActiveDraft()) set({ saveStatus: 'saving' })
     const operation = (async () => { try {
       const saved = await api.saveDraft(draft.id, { content })
       if (!ownsSession()) return
       qc.setQueryData(keys.draft(draft.id), saved)
-      set({ saveStatus: pending.current == null ? 'saved' : 'dirty', savedAt: saved.updated_at })
+      if (isActiveDraft()) set({ saveStatus: pending.current == null ? 'saved' : 'dirty', savedAt: saved.updated_at })
       qc.invalidateQueries({ queryKey: ['songs'] })
       qc.invalidateQueries({ queryKey: keys.song(draft.song_id) })
       qc.invalidateQueries({ queryKey: keys.revisions(draft.id) })
     } catch {
       if (!ownsSession()) return
       pending.current ??= content
-      set({ saveStatus: 'error' })
+      saveFailed.current = true
+      if (isActiveDraft()) set({ saveStatus: 'error' })
     } })()
     inFlight.current = operation
     await operation
@@ -113,8 +117,8 @@ export const LyricEditor = memo(function LyricEditor({ draft }: { draft: Draft }
     [draft.id],
   )
 
-  // Flush on draft switch / unmount so nothing typed is lost.
-  useEffect(() => {
+  // Initialize status before paint, and flush on draft switch / unmount.
+  useLayoutEffect(() => {
     set({ saveStatus: 'saved', savedAt: draft.updated_at, critiqueSelection: null })
     return () => {
       window.clearTimeout(timer.current)
@@ -137,7 +141,7 @@ export const LyricEditor = memo(function LyricEditor({ draft }: { draft: Draft }
       do {
         await saveRef.current()
         if (!ownsSession()) return
-        if (useUI.getState().saveStatus === 'error') throw new Error('Your latest edits could not be saved. Please retry signing out.')
+        if (saveFailed.current) throw new Error('Your latest edits could not be saved. Please retry signing out.')
       } while (pending.current != null || inFlight.current)
     }
     return () => {

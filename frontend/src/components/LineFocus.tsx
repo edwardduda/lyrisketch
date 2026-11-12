@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { useAnalysis, useDraft, useSong } from '../api/hooks'
 import type { AnalyzedLine, Draft, DraftAnalysis } from '../api/types'
 import { currentLine, lyricPositions, matchLines } from '../lib/lyrics'
+import { QueryNotice } from './QueryNotice'
 import { ScansionLoader } from './ScansionLoader'
 import { editorBridge, useUI } from '../store'
 
@@ -21,7 +22,8 @@ export function LineFocus({ draft, analysis, compare = false, before, children }
   children: (line: AnalyzedLine, status: string) => ReactNode
 }) {
   const { inspectedLine, inspectorPinned, previewRevision, set } = useUI()
-  const { data: song } = useSong(compare ? draft.song_id : null)
+  const songQuery = useSong(compare ? draft.song_id : null)
+  const song = songQuery.data
   const scaffoldId = !draft.is_scaffold ? song?.drafts.find(d => d.is_scaffold)?.id ?? null : null
   const scaffoldQuery = useDraft(scaffoldId)
   const scaffoldAnalysis = useAnalysis(scaffoldId)
@@ -76,6 +78,8 @@ export function LineFocus({ draft, analysis, compare = false, before, children }
       ? `Pinned. Use the arrows to ${compare ? 'compare' : 'inspect'} another line.`
       : `Follows your cursor or hover. Pin to keep this ${compare ? 'pair' : 'line'} in view.`}</p>
     {compare && <>
+      <QueryNotice query={songQuery} label="scaffold selection" />
+      <QueryNotice query={scaffoldAnalysis} label="scaffold analysis" enabled={scaffoldId != null} />
       <div className="line-pair">
         <table className={`line-pair-table${paired ? '' : ' single'}`} aria-label="Draft and scaffold line comparison">
           <thead><tr>
@@ -95,6 +99,7 @@ export function LineFocus({ draft, analysis, compare = false, before, children }
       {!draft.is_scaffold && song && scaffoldId == null && <p className="tool-hint">Choose a scaffold from the draft menu to compare matching lines.</p>}
       {paired && reference && <p className="focus-hint">Matched by section name, occurrence and lyric position.</p>}
     </>}
-    {children(line, status)}
+    {compare && (!song || (scaffoldId != null && (!scaffoldQuery.data || !scaffoldAnalysis.data)))
+      ? null : children(line, status)}
   </>
 }
