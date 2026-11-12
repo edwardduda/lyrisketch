@@ -20,3 +20,4 @@ python_modules/
 !.env.example
 *.csv
 supabase/.temp/
+ml/phonetic-embeddings/runs/

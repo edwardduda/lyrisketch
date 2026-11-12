@@ -10,7 +10,38 @@
 .critique-consent input { flex-shrink: 0; margin-top: 4px; }
 .critique-result, .critique-feedback, .critique-history { display: grid; gap: 10px; min-width: 0; }
 .critique-result { border-top: 1px solid var(--border); padding-top: 14px; }
-.critique-panel pre, .critique-response { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.65; max-height: 55vh; overflow-y: auto; }
+.critique-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.65; max-height: 55vh; overflow-y: auto; }
+
+/* Rendered critique (CritiqueResponse.tsx) */
+.critique-response {
+  overflow-wrap: anywhere; font-size: 14px; line-height: 1.7; color: var(--text);
+  max-height: 60vh; overflow-y: auto; padding: 4px 4px 4px 0;
+}
+.critique-response > * { margin: 0; }
+.critique-response > * + * { margin-top: 10px; }
+.critique-response h4 {
+  font-family: var(--sans); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--accent); display: flex; align-items: center; gap: 10px;
+}
+.critique-response h4::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+.critique-response > h4:not(:first-child) { margin-top: 22px; }
+.critique-response h4 + * { margin-top: 8px; }
+.critique-response strong { font-weight: 600; }
+.critique-response em { font-style: italic; }
+.critique-response code { font-family: var(--mono); font-size: 0.88em; background: var(--tool-bg); padding: 1px 5px; border-radius: 4px; }
+.critique-response .lyric-quote {
+  quotes: '“' '”'; font-family: var(--serif); font-style: italic; font-size: 1.06em;
+  background: color-mix(in srgb, var(--accent) 9%, transparent); padding: 1px 4px; border-radius: 3px;
+  box-decoration-break: clone; -webkit-box-decoration-break: clone;
+}
+.critique-response blockquote {
+  border-left: 3px solid var(--accent); background: var(--tool-bg); border-radius: 0 6px 6px 0;
+  padding: 10px 14px; font-family: var(--serif); font-size: 15px; display: grid; gap: 2px;
+}
+.critique-response blockquote .lyric-quote { background: none; padding: 0; }
+.critique-response ul, .critique-response ol { padding-left: 20px; display: grid; gap: 6px; }
+.critique-response li::marker { color: var(--muted); }
+.critique-response hr { border: 0; height: 1px; background: var(--border); margin-block: 18px; }
 .critique-feedback form { display: grid; gap: 12px; }
 .critique-panel button[aria-pressed=true] { outline: 2px solid var(--accent); outline-offset: -2px; }
 .critique-panel fieldset { border: 0; padding: 12px 0 0; margin: 0; display: grid; gap: 10px; min-width: 0; }

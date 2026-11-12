@@ -104,3 +104,37 @@ test('batch queue survives history recovery, explains delay and allows separate 
   expect(await screen.findByText('Queued · results can take up to 24 hours')).toBeTruthy()
   expect(screen.queryByText('Was this helpful?')).toBeNull()
 })
+
+test('history and saved critique requests show progress and retry without old results', async () => {
+  let finishHistory!: (value: Critique[]) => void
+  vi.mocked(api.critiques).mockImplementation(() => new Promise(resolve => { finishHistory = resolve }))
+  vi.mocked(api.critique).mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValue(record)
+  mount()
+  expect(screen.getByText('Loading critique settings')).toBeTruthy()
+  expect(screen.getByText('Loading critique history')).toBeTruthy()
+  expect((screen.getByLabelText('Critique history') as HTMLSelectElement).disabled).toBe(true)
+  await act(async () => finishHistory([record]))
+  await screen.findByText(/10\/22\/2026/)
+  fireEvent.change(screen.getByLabelText('Critique history'), { target: { value: record.id } })
+  expect(screen.getByText('Loading saved critique')).toBeTruthy()
+  await screen.findByText('Could not load saved critique.')
+  fireEvent.click(screen.getByRole('button', { name: /^Retry$/ }))
+  await screen.findByText(record.response!)
+})
+
+test('older history disables duplicate requests and offers retry on failure', async () => {
+  const records = Array.from({ length: 50 }, (_, i) => ({ ...record, id: `record-${i}` }))
+  let reject!: (reason: Error) => void
+  vi.mocked(api.critiques).mockResolvedValueOnce(records).mockImplementation(() => new Promise((_, fail) => { reject = fail }))
+  mount()
+  const button = await screen.findByText('Load older critiques')
+  fireEvent.click(button)
+  fireEvent.click(button)
+  expect(screen.getByText('Loading older critiques')).toBeTruthy()
+  expect(api.critiques).toHaveBeenCalledTimes(2)
+  await act(async () => reject(new Error('Older history unavailable')))
+  await screen.findByText('Older history unavailable')
+  vi.mocked(api.critiques).mockResolvedValue([])
+  fireEvent.click(screen.getByText('Retry older critiques'))
+  await waitFor(() => expect(screen.queryByText('Load older critiques')).toBeNull())
+})

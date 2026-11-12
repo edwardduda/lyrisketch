@@ -70,7 +70,7 @@ export const useUI = create<UIState>((set, get) => ({
     const history = [...get().songHistory]
     const prev = history.pop()
     if (prev != null)
-      set({ songId: prev, draftId: null, songHistory: history, critiqueSelection: null, previewRevision: null, inspectedLine: null, inspectorPinned: false })
+      set({ songId: prev, draftId: null, songHistory: history, critiqueSelection: null, previewRevision: null, inspectedLine: null, inspectorPinned: false, selectedLines: [], rhymeEdit: null })
   },
   setDraft: (id) =>
     set({ draftId: id, previewRevision: null, inspectedLine: null, inspectorPinned: false, selectedLines: [], critiqueSelection: null, rhymeEdit: null }),

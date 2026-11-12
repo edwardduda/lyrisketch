@@ -178,3 +178,48 @@ test('inspector shows the current lyric and a line analysis action before any an
   expect(screen.queryByText('Scaffold first')).toBeNull()
   expect(screen.queryByText('Meter fit')).toBeNull()
 })
+
+test('analysis loading and errors do not masquerade as absent rhyme results', async () => {
+  cache.removeQueries({ queryKey: keys.analysis(2) })
+  let reject!: (reason: Error) => void
+  vi.spyOn(api, 'analysis').mockImplementation(() => new Promise((_, fail) => { reject = fail }))
+  mount('rhyme')
+  expect(screen.getByText('Loading tool')).toBeTruthy()
+  expect(screen.queryByText(/Add a \[Section\]/)).toBeNull()
+  await act(async () => reject(new Error('Unavailable')))
+  await screen.findByText('Could not load analysis.')
+  expect(screen.queryByText(/Add a \[Section\]/)).toBeNull()
+  vi.mocked(api.analysis).mockResolvedValue({ ...analysis, sections: [] })
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  await screen.findByText(/Add a \[Section\]/)
+})
+
+test('Display stays usable while a draft is loading', () => {
+  function Harness() {
+    const [open, setOpen] = useState<ToolId>('inspector')
+    return <ToolsPanel draft={undefined} loading open={open} setOpen={setOpen} />
+  }
+  render(<QueryClientProvider client={cache}><Harness /></QueryClientProvider>)
+  expect(screen.getByText('Loading tool')).toBeTruthy()
+  expect(screen.queryByText(/Open a draft/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Display' }))
+  expect(screen.getByText('Underline shows')).toBeTruthy()
+  expect(screen.queryByText('Loading tool')).toBeNull()
+})
+
+test('a late comparison stays in its original draft cache without changing the new lens', async () => {
+  let finish!: (value: DraftAnalysis) => void
+  vi.spyOn(api, 'compare').mockImplementation(() => new Promise(resolve => { finish = resolve }))
+  useUI.setState({ songId: 1 })
+  const view = mount('analyze')
+  fireEvent.click(screen.getByRole('button', { name: 'Compare to scaffold' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Whole song' }))
+  await waitFor(() => expect(api.compare).toHaveBeenCalled())
+  view.unmount()
+  act(() => { useUI.setState({ songId: 9, draftId: 90 }); useSettings.setState({ lens: 'meter' }) })
+  const result = { ...analysis, has_scaffold: false }
+  await act(async () => finish(result))
+  expect(cache.getQueryData(keys.analysis(2))).toEqual(result)
+  expect(cache.getQueryData(keys.analysis(90))).toBeUndefined()
+  expect(useSettings.getState().lens).toBe('meter')
+})

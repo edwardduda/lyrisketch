@@ -1,18 +1,24 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Plus, Anchor } from 'lucide-react'
 import { api } from '../api/client'
 import { keys, useRevisions } from '../api/hooks'
 import type { SongDetail } from '../api/types'
+import { QueryNotice } from './QueryNotice'
+import { ScansionLoader } from './ScansionLoader'
 import { clockTime } from '../lib/format'
 import { editorBridge, useUI } from '../store'
 
-export function DraftStrip({ song }: { song: SongDetail }) {
+export function DraftStrip({ song, activeDraftId }: { song?: SongDetail; activeDraftId?: number | null }) {
   const qc = useQueryClient()
-  const { draftId, setDraft, previewRevision, set } = useUI()
-  const drafts = song.drafts
+  const { draftId: storedDraftId, setDraft, previewRevision, set } = useUI()
+  const draftId = activeDraftId === undefined ? storedDraftId : activeDraftId
+  const drafts = song?.drafts ?? []
   const index = drafts.findIndex((d) => d.id === draftId)
-  const { data: revisions = [] } = useRevisions(draftId)
+  const revisionsQuery = useRevisions(draftId)
+  const revisions = revisionsQuery.data ?? []
+  const [adding, setAdding] = useState(false)
+  const [error, setError] = useState('')
   const tabsRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -36,10 +42,19 @@ export function DraftStrip({ song }: { song: SongDetail }) {
   }
 
   const addDraft = async () => {
-    await editorBridge.flush()
-    const created = await api.createDraft(song.id, draftId ?? undefined)
-    await qc.invalidateQueries({ queryKey: keys.song(song.id) })
-    setDraft(created.id)
+    if (!song || adding) return
+    setAdding(true); setError('')
+    try {
+      await editorBridge.flush()
+      const created = await api.createDraft(song.id, draftId ?? undefined)
+      qc.setQueryData(keys.draft(created.id), created)
+      qc.setQueryData<SongDetail>(keys.song(song.id), current => current && ({
+        ...current, drafts: [...current.drafts.filter(d => d.id !== created.id), created],
+      }))
+      await qc.invalidateQueries({ queryKey: keys.song(song.id) })
+      if (useUI.getState().songId === song.id) setDraft(created.id)
+    } catch { setError('Could not create a draft. Try again.') }
+    finally { setAdding(false) }
   }
 
   const revIndex = previewRevision
@@ -58,6 +73,7 @@ export function DraftStrip({ song }: { song: SongDetail }) {
       </button>
       <div className="draft-center">
         <div className="draft-tabs" role="tablist" aria-label="Drafts" ref={tabsRef}>
+          {!drafts.length && <span className="draft-tab active draft-placeholder" aria-hidden="true"><span className="draft-name">Drafts</span><span className="draft-dot" /></span>}
           {drafts.map((d) => (
             <button
               key={d.id}
@@ -74,8 +90,8 @@ export function DraftStrip({ song }: { song: SongDetail }) {
               <span className="draft-dot" />
             </button>
           ))}
-          <button className="draft-tab add" onClick={addDraft} aria-label="New draft from this one">
-            <Plus size={15} />
+          <button className="draft-tab add" onClick={addDraft} disabled={!song || adding} aria-label="New draft from this one">
+            {adding ? <ScansionLoader size="sm" feet={2} label="Creating draft" /> : <Plus size={15} />}
           </button>
         </div>
         <div className="revision-row">
@@ -85,19 +101,21 @@ export function DraftStrip({ song }: { song: SongDetail }) {
             min={0}
             max={Math.max(revisions.length - 1, 0)}
             value={Math.max(revIndex, 0)}
-            disabled={revisions.length < 2}
+            disabled={draftId == null || !revisionsQuery.data || revisions.length < 2}
             onChange={(e) => scrub(Number(e.target.value))}
             aria-label="Revision history"
             style={{
               ['--fill' as string]: `${revisions.length > 1 ? (Math.max(revIndex, 0) / (revisions.length - 1)) * 100 : 100}%`,
             }}
           />
-          <span className="revision-label">
-            {previewRevision
+          <div className="revision-label" aria-busy={draftId != null && revisionsQuery.isPending}>
+            {draftId == null ? 'Revision history' : !revisionsQuery.data ? <QueryNotice query={revisionsQuery} label="revision history" /> : previewRevision
               ? clockTime(previewRevision.created_at)
               : `${revisions.length} revision${revisions.length === 1 ? '' : 's'}`}
-          </span>
+          </div>
         </div>
+        {revisionsQuery.data && revisionsQuery.isError && <QueryNotice query={revisionsQuery} label="revision history" />}
+        {error && <p className="tool-error" role="alert">{error}</p>}
       </div>
       <button
         className="nav-btn"

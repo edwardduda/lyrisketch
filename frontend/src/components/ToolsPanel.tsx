@@ -8,10 +8,11 @@ import {
   X,
 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import type { ReactNode } from 'react'
+import { createContext, useContext, useState, type ReactNode } from 'react'
+import { QueryNotice } from './QueryNotice'
 import { api } from '../api/client'
 import { keys, useAnalysis, useSong } from '../api/hooks'
-import type { AnalyzedLine, Draft, LineComparison } from '../api/types'
+import type { AnalyzedLine, Draft, LineComparison, SongDetail } from '../api/types'
 import { band, groupHue, RHYME_LABELS, stressedWord } from '../lib/format'
 import { useAnalysisActions, type Mode, type Scope } from '../lib/useAnalysisActions'
 import { useSettings, type Lens } from '../settings'
@@ -23,9 +24,13 @@ export type ToolId = 'critique' | 'analyze' | 'compare' | 'rhyme' | 'inspector' 
 
 interface Props {
   draft: Draft | undefined
+  loading?: boolean
+  unavailable?: string
   open: ToolId
   setOpen: (id: ToolId) => void
 }
+
+const ToolAvailability = createContext<{ loading?: boolean; unavailable?: string }>({})
 
 function Tool(props: {
   id: ToolId
@@ -34,6 +39,9 @@ function Tool(props: {
   open: boolean
   children: ReactNode
 }) {
+  const availability = useContext(ToolAvailability)
+  const waiting = props.id !== 'settings' && availability.loading
+  const unavailable = props.id !== 'settings' && availability.unavailable
   if (!props.open) return null
   return (
     <section className="tool open" aria-labelledby={`tool-title-${props.id}`}>
@@ -41,7 +49,7 @@ function Tool(props: {
         <span className="tool-icon">{props.icon}</span>
         <h2 className="tool-title" id={`tool-title-${props.id}`}>{props.title}</h2>
       </div>
-      <div className="tool-body">{props.children}</div>
+      <div className="tool-body" aria-busy={!!waiting}>{waiting ? <ScansionLoader size="sm" label="Loading tool" /> : unavailable ? <p className="tool-hint">{unavailable}</p> : props.children}</div>
     </section>
   )
 }
@@ -95,12 +103,23 @@ function CompareFromScaffold({ draft }: { draft: Draft }) {
   const qc = useQueryClient()
   const { data: song } = useSong(draft.song_id)
   const setDraft = useUI((s) => s.setDraft)
+  const [creating, setCreating] = useState(false)
+  const [createError, setCreateError] = useState('')
   const other = song?.drafts.find((d) => !d.is_scaffold)
   const newDraft = async () => {
-    await editorBridge.flush()
-    const created = await api.createDraft(draft.song_id, draft.id)
-    await qc.invalidateQueries({ queryKey: keys.song(draft.song_id) })
-    setDraft(created.id)
+    if (creating) return
+    setCreating(true); setCreateError('')
+    try {
+      await editorBridge.flush()
+      const created = await api.createDraft(draft.song_id, draft.id)
+      qc.setQueryData(keys.draft(created.id), created)
+      qc.setQueryData<SongDetail>(keys.song(draft.song_id), current => current && ({
+        ...current, drafts: [...current.drafts.filter(d => d.id !== created.id), created],
+      }))
+      await qc.invalidateQueries({ queryKey: keys.song(draft.song_id) })
+      if (useUI.getState().draftId === draft.id) setDraft(created.id)
+    } catch { setCreateError('Could not create a draft. Please try again.') }
+    finally { setCreating(false) }
   }
   return (
     <>
@@ -113,10 +132,11 @@ function CompareFromScaffold({ draft }: { draft: Draft }) {
           Switch to {other.name}
         </button>
       ) : (
-        <button className="scope-btn wide" onClick={newDraft}>
-          New draft from this scaffold
+        <button className="scope-btn wide" disabled={creating} onClick={newDraft}>
+          {creating ? <ScansionLoader size="sm" label="Creating draft" /> : 'New draft from this scaffold'}
         </button>
       )}
+      {createError && <p className="tool-error" role="alert">{createError}</p>}
     </>
   )
 }
@@ -232,14 +252,18 @@ export function Inspector({
   )
 }
 
-export function ToolsPanel({ draft, open, setOpen }: Props) {
-  const { data: analysis } = useAnalysis(draft?.id ?? null)
+export function ToolsPanel({ draft, open, setOpen, loading, unavailable }: Props) {
+  const analysisQuery = useAnalysis(draft?.id ?? null)
+  const analysis = analysisQuery.data
+  const needsAnalysis = ['inspector', 'compare', 'rhyme'].includes(open)
+  const waitingAnalysis = !!draft && needsAnalysis && !analysis && analysisQuery.isPending
   const { set } = useUI()
   const { lens, showRhymes, set: setSettings } = useSettings()
   const isScaffold = !!draft?.is_scaffold
   const anyAnalyzed = !!analysis?.lines.some((l) => l.profile)
 
   return (
+    <ToolAvailability.Provider value={{ loading: loading || waitingAnalysis, unavailable: unavailable ?? (!draft ? 'Open a draft to use this tool.' : needsAnalysis && !analysis && analysisQuery.isError ? 'Analysis is unavailable.' : undefined) }}>
     <aside className="tools" id="song-tools" aria-label="Song tools">
       <div className="tools-head">
         <Sparkles size={22} strokeWidth={1.5} />
@@ -262,6 +286,7 @@ export function ToolsPanel({ draft, open, setOpen }: Props) {
           onClick={() => setOpen(id)}><Icon size={18} /><span>{label}</span></button>)}
       </nav>
 
+      {draft && needsAnalysis && analysisQuery.isError && <QueryNotice query={analysisQuery} label="analysis" />}
       <Tool id="analyze" icon={<ScanText size={18} />} title="Analyze" open={open === 'analyze'}>
         <ScopeButtons mode="analyze" />
         <p className="tool-hint">
@@ -373,5 +398,6 @@ export function ToolsPanel({ draft, open, setOpen }: Props) {
         </div>
       </Tool>
     </aside>
+    </ToolAvailability.Provider>
   )
 }

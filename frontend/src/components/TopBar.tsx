@@ -145,17 +145,17 @@ export function TopBar({ song, draft }: { song: SongDetail; draft: Draft | undef
         <ProjectPicker song={song} />
       </div>
 
-      <div className="save-state" role="status" title={status.text}>
-        {status.icon}
-        <span>{status.text}</span>
+      <div className="save-state" role="status" title={draft ? status.text : undefined}>
+        {draft && status.icon}
+        <span>{draft ? status.text : ''}</span>
       </div>
       <span className="divider" />
-      <button className="share-btn" onClick={share} aria-label={copied ? 'Lyrics copied' : 'Copy lyrics'}>
+      <button className="share-btn" disabled={!draft} onClick={share} aria-label={copied ? 'Lyrics copied' : 'Copy lyrics'}>
         {copied ? <Copy size={16} /> : <Link2 size={16} />}
         {copied ? 'Copied' : 'Share'}
       </button>
       <div className="menu-anchor song-menu" ref={menuRef}>
-        <button className="icon-btn boxed" onClick={() => setMenuOpen(!menuOpen)} aria-label="More" aria-haspopup="menu" aria-expanded={menuOpen}>
+        <button className="icon-btn boxed" disabled={!draft} onClick={() => setMenuOpen(!menuOpen)} aria-label="More" aria-haspopup="menu" aria-expanded={menuOpen}>
           <MoreHorizontal size={18} />
         </button>
         {menuOpen && draft && (
