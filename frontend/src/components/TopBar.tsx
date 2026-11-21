@@ -19,6 +19,7 @@ import { relativeTime } from '../lib/format'
 import { useFloatingPanel } from '../lib/useFloatingPanel'
 import { ProjectPicker } from './ProjectPicker'
 import { useDelete } from '../lib/useDelete'
+import { copyLyrics, exportLyrics, isIOS } from '../native/platform'
 import { editorBridge, useUI } from '../store'
 
 function useNow(ms = 30_000) {
@@ -75,7 +76,7 @@ export function TopBar({ song, draft }: { song: SongDetail; draft: Draft | undef
 
   const share = async () => {
     const text = editorBridge.getText() ?? draft?.content ?? ''
-    await navigator.clipboard.writeText(`${song.title}\n\n${text.trim()}\n`)
+    await copyLyrics(`${song.title}\n\n${text.trim()}\n`)
     setCopied(true)
     window.setTimeout(() => setCopied(false), 1600)
   }
@@ -92,7 +93,7 @@ export function TopBar({ song, draft }: { song: SongDetail; draft: Draft | undef
         ? { icon: <Cloud size={18} />, text: 'Unsaved changes' }
         : saveStatus === 'error'
           ? { icon: <CloudAlert size={18} />, text: 'Save failed, retrying on next edit' }
-          : { icon: <Cloud size={18} />, text: `Saved ${relativeTime(savedAt, now)}` }
+          : { icon: <Cloud size={18} />, text: isIOS ? "Saved on device" : `Saved ${relativeTime(savedAt, now)}` }
 
   return (
     <header className="topbar">
@@ -191,12 +192,7 @@ export function TopBar({ song, draft }: { song: SongDetail; draft: Draft | undef
               onClick={() =>
                 action(async () => {
                   const text = editorBridge.getText() ?? draft.content
-                  const blob = new Blob([text], { type: 'text/plain' })
-                  const a = document.createElement('a')
-                  a.href = URL.createObjectURL(blob)
-                  a.download = `${song.title} - ${draft.name}.txt`
-                  a.click()
-                  URL.revokeObjectURL(a.href)
+                  await exportLyrics(`${song.title} - ${draft.name}`, text)
                 })
               }
             >
@@ -230,7 +226,11 @@ export function TopBar({ song, draft }: { song: SongDetail; draft: Draft | undef
       {!toolsOpen && (
         <button
           className="tools-btn"
-          onClick={() => set({ toolsOpen: true, ...(window.matchMedia('(max-width: 820px)').matches ? { sidebarOpen: false } : {}) })}
+          onClick={() => {
+            const active = document.activeElement
+            if (isIOS && active instanceof HTMLElement && active.isContentEditable) active.blur()
+            set({ toolsOpen: true, ...(window.matchMedia('(max-width: 820px)').matches ? { sidebarOpen: false } : {}) })
+          }}
           aria-expanded={toolsOpen}
           aria-controls="song-tools"
         >

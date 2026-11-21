@@ -1,8 +1,9 @@
+import { cleanDeletedAccounts, deleteAccount, DeletionError } from './accountDeletion'
 import { archiveCritiqueLogs } from './critiqueLog'
 import { processCritiqueBatches } from './critiqueBatch'
 import { handleCritique, CritiqueError, type CritiqueEnv } from './critique'
 import { z } from 'zod'
-import { ANALYZER_VERSION, AnalysisLimitError, buildAnalysis, computeProfiles, expandSections, lyricLines, lineHash, tokens } from './analysis'
+import { ANALYZER_VERSION, AnalysisLimitError, buildAnalysis, analyzeScope } from './analysis'
 import type { AnalysisContext } from './analysis'
 import { wordProfile } from './phonetics'
 
@@ -16,11 +17,28 @@ const songIn = z.object({ project_id: id, title: z.string().max(200).default('Un
 const songPatch = z.object({ project_id: id.optional(), title: z.string().max(200).optional() })
 const draftIn = z.object({ name: z.string().max(120).optional(), copy_from: id.optional() })
 const draftPatch = z.object({ name: z.string().max(120).optional(), content: z.string().optional() })
-const analyzeIn = z.object({ draft_id: id, content: z.string().optional(), line_numbers: z.array(z.number().int().nonnegative()).max(1000).nullable().optional() })
+const analyzeIn = z.object({ draft_id: id, content: z.string().optional(), line_numbers: z.array(z.number().int().nonnegative()).max(1000).nullable().optional(), expected_content: z.string().optional(), expected_scaffold: z.string().nullable().optional() })
 const rhymeIn = z.object({ align_key: z.string().min(1).max(120), group: z.string().max(8).nullable(), type: z.enum(['identical', 'perfect', 'slant', 'assonance', 'consonance', 'weak', 'none']).nullable() })
 
 class ApiError extends Error {
   constructor(public status: number, message: string) { super(message) }
+}
+
+const syncActions = {
+  'projects.create': projectIn,
+  'projects.update': projectPatch.extend({ project_id: id }),
+  'projects.delete': z.object({ project_id: id }),
+  'songs.create': songIn,
+  'songs.update': songPatch.extend({ song_id: id }),
+  'songs.delete': z.object({ song_id: id }),
+  'drafts.create': draftIn.extend({ song_id: id, content: z.string().optional() }),
+  'drafts.update': draftPatch.extend({
+    draft_id: id, recovery_song_id: id.optional(),
+    recovery_name: z.string().max(120).optional(), recovery_title: z.string().max(200).optional(),
+  }),
+  'drafts.delete': z.object({ draft_id: id }),
+  'drafts.scaffold': z.object({ draft_id: id }),
+  'rhymes.set': rhymeIn.extend({ draft_id: id }),
 }
 
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } })
@@ -95,7 +113,7 @@ async function authenticate(request: Request, env: WorkerEnv, fetcher: typeof fe
   return { token, user }
 }
 
-export async function rpc(env: WorkerEnv, action: string, data: Record<string, unknown>, token: string, fetcher: typeof fetch = networkFetch, actorId?: string): Promise<unknown> {
+export async function rpc(env: WorkerEnv, action: string, data: Record<string, unknown>, token: string, fetcher: typeof fetch = networkFetch, actorId?: string, endpoint?: string): Promise<unknown> {
   const url = projectUrl(env)
   const server = action === 'analysis.commit'
   if (server && !env.SUPABASE_SECRET_KEY) throw new ApiError(503, 'Analysis saving is not configured. Add SUPABASE_SECRET_KEY in Cloudflare settings.')
@@ -105,9 +123,9 @@ export async function rpc(env: WorkerEnv, action: string, data: Record<string, u
   else if (!key.startsWith('sb_secret_')) headers.Authorization = `Bearer ${key}`
   let response: Response
   try {
-    response = await fetcher(new URL(`/rest/v1/rpc/${server ? 'songcraft_commit_analysis' : 'songcraft_api'}`, url), {
+    response = await fetcher(new URL(`/rest/v1/rpc/${endpoint ?? (server ? 'songcraft_commit_analysis' : 'songcraft_api')}`, url), {
       method: 'POST', headers,
-      body: JSON.stringify(server ? { actor_user_id: actorId, data } : { action, data }), signal: AbortSignal.timeout(20_000), redirect: 'manual',
+      body: JSON.stringify(server ? { actor_user_id: actorId, data } : endpoint ? data : { action, data }), signal: AbortSignal.timeout(20_000), redirect: 'manual',
     })
   } catch (error) {
     // Never log exception messages: malformed credential headers could contain secrets.
@@ -130,7 +148,7 @@ export async function rpc(env: WorkerEnv, action: string, data: Record<string, u
   return utcDates(result)
 }
 
-export async function handleApi(request: Request, env: WorkerEnv, fetcher: typeof fetch = networkFetch, background?: (work: Promise<void>) => void): Promise<Response> {
+async function routeApi(request: Request, env: WorkerEnv, fetcher: typeof fetch = networkFetch, background?: (work: Promise<void>) => void): Promise<Response> {
   const url = new URL(request.url)
   const path = url.pathname.replace(/\/$/, '')
   const method = request.method
@@ -140,6 +158,25 @@ export async function handleApi(request: Request, env: WorkerEnv, fetcher: typeo
     const { token, user } = await authenticate(request, env, fetcher)
     if (path === '/api/critiques' || path.startsWith('/api/critiques/')) return await handleCritique(request, env, user.id, fetcher, body, background)
     const call = (action: string, data: Record<string, unknown> = {}) => rpc(env, action, data, token, fetcher, user.id)
+    if (method === 'GET' && path === '/api/mobile/v1/library') {
+      const kind = z.enum(['projects', 'songs', 'drafts', 'revisions', 'profiles', 'overrides']).parse(url.searchParams.get('kind'))
+      const after_id = z.coerce.number().int().min(0).parse(url.searchParams.get('after'))
+      return json(await rpc(env, 'mobile.library', { kind, after_id }, token, fetcher, undefined, 'songcraft_mobile_library'))
+    }
+    if (method === 'POST' && path === '/api/mobile/v1/mutations') {
+      const input = z.object({
+        operation_id: z.uuid(), action: z.enum(Object.keys(syncActions) as [keyof typeof syncActions, ...(keyof typeof syncActions)[]]), data: z.unknown(),
+        expected: z.record(z.string(), z.unknown()).nullable(),
+      }).parse(await body(request))
+      const data = syncActions[input.action].parse(input.data)
+      return json(await rpc(env, 'mobile.mutate', { ...input, data }, token, fetcher, undefined, 'songcraft_mobile_mutate'))
+    }
+    if (method === 'DELETE' && path === '/api/mobile/v1/account') {
+      const { password } = z.object({ password: z.string().min(1).max(4096) }).parse(await body(request))
+      await deleteAccount(env, fetcher, user, password, publishableKey(env))
+      background?.(cleanDeletedAccounts(env, fetcher))
+      return new Response(null, { status: 204 })
+    }
     if (method === 'GET' && path === '/api/me') {
       const profile = await call('profile.get')
       return json({ id: user.id, email: user.email, profile })
@@ -155,27 +192,23 @@ export async function handleApi(request: Request, env: WorkerEnv, fetcher: typeo
       const compare = path.endsWith('/compare')
       if (compare && (!context.scaffold || context.draft.is_scaffold)) throw new ApiError(409, 'Comparison needs a different draft marked as the scaffold.')
       const expectedContent = context.draft.content
+      if (input.expected_content !== undefined && input.expected_content !== expectedContent) {
+        throw new ApiError(409, 'The lyrics changed on another device.')
+      }
+      if (compare && input.expected_scaffold !== undefined && input.expected_scaffold !== context.scaffold?.content) {
+        throw new ApiError(409, 'The scaffold changed on another device.')
+      }
       if (input.content !== undefined) context.draft.content = input.content
-      const all = lyricLines(context.draft.content)
-      if (all.length > 500) throw new AnalysisLimitError('Analyze songs of at most 500 lyric lines. Split this song into smaller drafts.')
-      if (all.reduce((n, l) => n + tokens(l.text).length, 0) > 4000) throw new AnalysisLimitError('Analyze drafts of at most 4,000 words. Split this song into smaller drafts.')
-      const selected = compare ? expandSections(all, input.line_numbers ?? null) : all.filter(l => input.line_numbers == null || input.line_numbers.includes(l.position.line_number))
-      const profiles = computeProfiles(context.draft, selected)
-      const keys = new Set(selected.map(l => l.position.align_key))
-      const refAll = compare && context.scaffold ? lyricLines(context.scaffold.content) : []
-      if (refAll.length > 500) throw new AnalysisLimitError('The scaffold has too many lyric lines to compare. Split it into smaller drafts.')
-      if (refAll.reduce((n, l) => n + tokens(l.text).length, 0) > 4000) throw new AnalysisLimitError('The scaffold has too many words to compare. Split it into smaller drafts.')
-      const refSelected = compare ? expandSections(refAll, refAll.filter(l => keys.has(l.position.align_key)).map(l => l.position.line_number)) : []
-      const refProfiles = compare && context.scaffold ? computeProfiles(context.scaffold, refSelected) : []
+      const { profiles, scaffoldProfiles, liveHashes, scaffoldLiveHashes } = analyzeScope(context, compare, input.line_numbers ?? null)
       // The database checks both snapshots before atomically saving text and profiles.
       const saved = await call('analysis.commit', {
         draft_id: input.draft_id, expected_content: expectedContent,
         ...(input.content !== undefined ? { content: input.content } : {}),
         analyzer_version: ANALYZER_VERSION, profiles,
-        live_hashes: all.map(l => lineHash(l.text)),
+        live_hashes: liveHashes,
         scaffold_id: compare ? context.scaffold!.id : null,
         scaffold_content: compare ? context.scaffold!.content : null,
-        scaffold_profiles: refProfiles, scaffold_live_hashes: refAll.map(l => lineHash(l.text)),
+        scaffold_profiles: scaffoldProfiles, scaffold_live_hashes: scaffoldLiveHashes,
       }) as AnalysisContext
       return json(buildAnalysis(saved))
     }
@@ -229,7 +262,25 @@ export async function handleApi(request: Request, env: WorkerEnv, fetcher: typeo
   }
 }
 
+const mobileOrigin = 'capacitor://localhost'
+
+export async function handleApi(request: Request, env: WorkerEnv, fetcher: typeof fetch = networkFetch, background?: (work: Promise<void>) => void) {
+  const origin = request.headers.get('Origin')
+  if (origin !== mobileOrigin || !new URL(request.url).pathname.startsWith('/api/')) {
+    return routeApi(request, env, fetcher, background)
+  }
+  const response = request.method === 'OPTIONS'
+    ? new Response(null, { status: 204 })
+    : await routeApi(request, env, fetcher, background)
+  const headers = new Headers(response.headers)
+  headers.set('Access-Control-Allow-Origin', mobileOrigin)
+  headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS')
+  headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type')
+  headers.append('Vary', 'Origin')
+  return new Response(response.body, { status: response.status, headers })
+}
+
 export default {
   fetch(request: Request, env: WorkerEnv, ctx: { waitUntil(work: Promise<void>): void }) { return handleApi(request, env, networkFetch, work => ctx.waitUntil(work)) },
-  async scheduled(_event: unknown, env: WorkerEnv) { await processCritiqueBatches(env); await archiveCritiqueLogs(env) },
+  async scheduled(_event: unknown, env: WorkerEnv) { await processCritiqueBatches(env); await archiveCritiqueLogs(env); await cleanDeletedAccounts(env, networkFetch) },
 }

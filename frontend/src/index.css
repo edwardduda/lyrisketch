@@ -2306,3 +2306,29 @@ button.breadcrumb:hover {
 @media (prefers-reduced-motion: reduce) {
   .workspace-reveal { animation: none; }
 }
+
+/* The native keyboard resizes the WebView. Keep scrollable panels inside it. */
+html[data-platform='ios'] :is(.auth-form input, .dialog input, .topbar input, .sidebar input) {
+  font-size: max(16px, 1em);
+}
+
+html[data-platform='ios'] .auth-page {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+.native-sync {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 4px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--main-bg);
+  color: var(--text);
+  font-size: 12px;
+}
+.native-sync span { margin-right: auto; }
+.native-sync button { text-decoration: underline; }

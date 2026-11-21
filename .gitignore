@@ -21,3 +21,5 @@ python_modules/
 *.csv
 supabase/.temp/
 ml/phonetic-embeddings/runs/
+
+frontend/dist-ios/

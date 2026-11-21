@@ -1,0 +1,7 @@
+{
+  "appId": "LyriSketch.LyriSketch-iOS",
+  "appName": "LyriSketch",
+  "webDir": "dist-ios",
+  "ios": { "scheme": "App", "contentInset": "never" },
+  "plugins": { "Keyboard": { "resize": "native" } }
+}

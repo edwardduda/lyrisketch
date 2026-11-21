@@ -5,6 +5,7 @@ import type { FormEvent } from 'react'
 import { ScansionLoader } from '../components/ScansionLoader'
 import { HeroCopy, Staves } from '../components/hero/Hero'
 import { LyricSheet } from '../components/hero/LyricSheet'
+import { isIOS, mobileCallback } from '../native/platform'
 import { authMessage } from './messages'
 
 type Mode = 'login' | 'signup' | 'forgot' | 'check-email' | 'reset'
@@ -26,7 +27,7 @@ export function AuthScreen({ client, recovery, initialMessage, onRecoveryDone }:
   const [canResend, setCanResend] = useState(false)
   const [sentAt, setSentAt] = useState(0)
   const currentMode = recovery ? 'reset' : mode
-  const redirectTo = new URL('/auth/callback', window.location.origin).href
+  const redirectTo = isIOS ? mobileCallback : new URL('/auth/callback', window.location.origin).href
 
   function changeMode(next: Mode) {
     setMode(next)

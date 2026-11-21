@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, History, PanelLeft, PanelRight, RotateCcw, ServerOff } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { api, OFFLINE_EVENT } from './api/client'
 import { useAuth } from './auth/AuthContext'
@@ -17,6 +17,7 @@ import { TopBar } from './components/TopBar'
 import { LyricEditor } from './editor/LyricEditor'
 import { clockTime } from './lib/format'
 import { isSectionHeader } from './lib/lyrics'
+import { isIOS } from './native/platform'
 import { applySettings } from './settings'
 import { useUI } from './store'
 import type { SongDetail, Project, SongSummary } from './api/types'
@@ -116,14 +117,15 @@ function OfflineBanner() {
     <div className="offline-banner" role="alert">
       <ServerOff size={18} />
       <div>
-        <strong>Can't reach your workspace.</strong> Saving and analysis are paused. Check
-        your connection; this page reconnects on its own.
+        {isIOS
+          ? <><strong>Working offline.</strong> Lyrics save on this device. Critique is available when connected.</>
+          : <><strong>Can't reach your workspace.</strong> Saving and analysis are paused. Check your connection; this page reconnects on its own.</>}
       </div>
     </div>
   )
 }
 
-export default function App() {
+export default function App({ syncStatus }: { syncStatus?: ReactNode }) {
   const { signingOut } = useAuth()
   // Select only what App renders: a whole-store subscription would re-render the editor on
   // every selection change, and TipTap re-applies its state on each render, which fights an
@@ -262,6 +264,7 @@ export default function App() {
           </>}
         </div>
         <DraftStrip key={`strip-${songId}`} song={song} activeDraftId={effectiveDraftId} />
+        {syncStatus}
       </main>
       <RhymePopover />
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}

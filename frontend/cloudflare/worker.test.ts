@@ -13,6 +13,8 @@ const env: WorkerEnv = { SUPABASE_URL: 'https://gsqecjjzjmsqnjbhfgzw.supabase.co
 const calls: { action: string; data: Record<string, unknown> }[] = []
 const bootstrap = `
   create role anon; create role authenticated; create role service_role bypassrls;
+  create schema storage;
+  create table storage.objects(bucket_id text, name text);
   create schema auth;
   create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz, is_anonymous boolean default false, raw_user_meta_data jsonb);
   create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
@@ -39,8 +41,10 @@ const fetcher: typeof fetch = async (input, init) => {
     if (!['token-a', 'token-b', 'token-unconfirmed'].includes(token)) return Response.json({}, { status: 401 })
     return Response.json({ id: userId, email: userId + '@example.test', email_confirmed_at: userId === unconfirmed ? null : '2026-10-21T00:00:00Z' })
   }
+  const endpoint = url.split('/').at(-1)
+  const mobile = endpoint === 'songcraft_mobile_library' || endpoint === 'songcraft_mobile_mutate'
   const server = url.endsWith('/songcraft_commit_analysis')
-  expect(url).toBe(env.SUPABASE_URL + '/rest/v1/rpc/' + (server ? 'songcraft_commit_analysis' : 'songcraft_api'))
+  expect(url).toBe(env.SUPABASE_URL + '/rest/v1/rpc/' + (mobile ? endpoint : server ? 'songcraft_commit_analysis' : 'songcraft_api'))
   expect(headers.apikey).toBe(server ? env.SUPABASE_SECRET_KEY : env.SUPABASE_PUBLISHABLE_KEY)
   expect(headers.Authorization).toBe(server ? undefined : `Bearer ${token}`)
   expect(init?.redirect).toBe('manual')
@@ -48,8 +52,12 @@ const fetcher: typeof fetch = async (input, init) => {
   calls.push({ action: server ? 'analysis.commit' : payload.action, data: payload.data })
   try {
     const result = await asRole(server ? 'service_role' : 'authenticated', server ? '' : userId, () => database.query<{ result: unknown }>(
-      server ? 'select public.songcraft_commit_analysis($1, $2::jsonb) as result' : 'select public.songcraft_api($1, $2::jsonb) as result',
-      [server ? payload.actor_user_id : payload.action, JSON.stringify(payload.data)]))
+      endpoint === 'songcraft_mobile_library' ? 'select public.songcraft_mobile_library($1, $2) as result'
+        : endpoint === 'songcraft_mobile_mutate' ? 'select public.songcraft_mobile_mutate($1, $2, $3::jsonb, $4::jsonb) as result'
+        : server ? 'select public.songcraft_commit_analysis($1, $2::jsonb) as result' : 'select public.songcraft_api($1, $2::jsonb) as result',
+      endpoint === 'songcraft_mobile_library' ? [payload.kind, payload.after_id]
+        : endpoint === 'songcraft_mobile_mutate' ? [payload.operation_id, payload.action, JSON.stringify(payload.data), payload.expected == null ? null : JSON.stringify(payload.expected)]
+        : [server ? payload.actor_user_id : payload.action, JSON.stringify(payload.data)]))
     return Response.json(result.rows[0].result)
   } catch (error) {
     const e = error as { code: string; message: string }
@@ -75,6 +83,9 @@ const newSong = async () => {
 beforeAll(async () => {
   await database.exec(bootstrap)
   await database.exec(readFileSync(new URL('../../docs/supabase-schema.sql', import.meta.url), 'utf8'))
+  const migrations = new URL('../../supabase/migrations/', import.meta.url)
+  const ios = readdirSync(migrations).find(name => name.endsWith('_ios_workspace_sync.sql'))!
+  await database.exec(readFileSync(new URL(ios, migrations), 'utf8'))
   for (const id of [alice, bob, unconfirmed]) await database.query(`insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data) values($1,$2,$3,'{"first_name":"Test","last_name":"Writer"}')`, [id, id + '@example.test', id === unconfirmed ? null : '2026-10-21T00:00:00Z'])
 }, 30_000)
 afterAll(async () => { await database.close() })
@@ -349,4 +360,30 @@ test('incremental migration preserves existing lyrics and matches fresh-install 
 
 test('section-only and punctuation-only lines do not create scores', () => {
   expect(buildAnalysis({ draft: { id: 1, profiles: [], content: '[Chorus]\n...\nHello', is_scaffold: false, overrides: [] }, scaffold: null }).lines[0].position.line_number).toBe(2)
+})
+
+test('mobile synchronization preserves a competing edit and repeated delivery creates one recovery', async () => {
+  const song = await newSong()
+  const id = song.drafts[0].id
+  const original = await send('/drafts/' + id)
+  await send('/drafts/' + id, 'PUT', { content: 'New lyrics from the web' })
+  const operation = { operation_id: crypto.randomUUID(), action: 'drafts.update',
+    data: { draft_id: id, content: 'Different offline lyrics' }, expected: { content: original.content } }
+  const recovered = await send('/mobile/v1/mutations', 'POST', operation)
+  expect(recovered).toMatchObject({ status: 'recovered', value: { content: 'Different offline lyrics', song_id: song.id } })
+  expect(await send('/mobile/v1/mutations', 'POST', operation)).toEqual(recovered)
+  const result = await send('/songs/' + song.id)
+  expect(result.drafts).toHaveLength(2)
+  expect(await send('/drafts/' + id)).toMatchObject({ content: 'New lyrics from the web' })
+  const other = await requestAs('token-b', '/mobile/v1/library?kind=drafts&after=0')
+  expect(other.status).toBe(200)
+  expect(await other.json()).not.toContainEqual(expect.objectContaining({ id }))
+})
+
+test('mobile preflight is limited to the bundled app origin', async () => {
+  const preflight = (origin: string) => handleApi(new Request('https://example.test/api/mobile/v1/library', {
+    method: 'OPTIONS', headers: { Origin: origin, 'Access-Control-Request-Method': 'GET' },
+  }), env, fetcher)
+  expect((await preflight('capacitor://localhost')).headers.get('Access-Control-Allow-Origin')).toBe('capacitor://localhost')
+  expect((await preflight('https://other.example')).headers.has('Access-Control-Allow-Origin')).toBe(false)
 })

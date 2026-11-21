@@ -6,7 +6,7 @@ export interface Account {
   profile: { first_name: string; last_name: string } | null
 }
 
-export const AuthContext = createContext<{ account: Account; signingOut: boolean; signOut: () => Promise<void> } | null>(null)
+export const AuthContext = createContext<{ account: Account; signingOut: boolean; signOut: () => Promise<void>; deleteAccount?: (password: string) => Promise<void> } | null>(null)
 
 export function useAuth() {
   const auth = useContext(AuthContext)

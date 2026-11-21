@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto'
+import { sha1 } from '@noble/hashes/legacy'
+import { bytesToHex } from '@noble/hashes/utils'
 import winkNLP from 'wink-nlp'
 import type { ItemToken } from 'wink-nlp'
 import model from 'wink-eng-lite-web-model'
@@ -22,7 +23,7 @@ export interface DraftInput {
   overrides: Override[]
 }
 export interface AnalysisContext { draft: DraftInput; scaffold: DraftInput | null }
-export const lineHash = (text: string) => createHash('sha1').update(text).digest('hex').slice(0, 16)
+export const lineHash = (text: string) => bytesToHex(sha1(text)).slice(0, 16)
 export const tokens = (text: string) => [...text.matchAll(/['’]?[A-Za-z0-9]+(?:['’][A-Za-z]+)*['’]?/g)]
 export function lyricLines(content: string): AnalyzedLine[] {
   const lines: AnalyzedLine[] = []
@@ -127,4 +128,24 @@ export function buildAnalysis(context: AnalysisContext): DraftAnalysis {
     sections.get(p.section_index)!.scheme += line.rhyme?.group ?? '-'
   }
   return { lines, sections: [...sections.values()], is_scaffold: context.draft.is_scaffold, has_scaffold: context.scaffold != null }
+}
+
+/** Produces profiles for the same scope in either runtime. No storage or network access. */
+export function analyzeScope(context: AnalysisContext, compare: boolean, numbers: number[] | null) {
+  const { draft, scaffold } = context
+  if (compare && (!scaffold || draft.is_scaffold)) throw new AnalysisLimitError('Comparison needs a different draft marked as the scaffold.')
+  const all = lyricLines(draft.content)
+  if (all.length > 500) throw new AnalysisLimitError('Analyze songs of at most 500 lyric lines. Split this song into smaller drafts.')
+  if (all.reduce((n, line) => n + tokens(line.text).length, 0) > 4000) throw new AnalysisLimitError('Analyze drafts of at most 4,000 words. Split this song into smaller drafts.')
+  const selected = compare ? expandSections(all, numbers) : all.filter(line => numbers == null || numbers.includes(line.position.line_number))
+  const keys = new Set(selected.map(line => line.position.align_key))
+  const refs = compare && scaffold ? lyricLines(scaffold.content) : []
+  if (refs.length > 500 || refs.reduce((n, line) => n + tokens(line.text).length, 0) > 4000) throw new AnalysisLimitError('The scaffold is too large to compare. Split it into smaller drafts.')
+  const refSelected = expandSections(refs, refs.filter(line => keys.has(line.position.align_key)).map(line => line.position.line_number))
+  return {
+    profiles: computeProfiles(draft, selected),
+    scaffoldProfiles: compare && scaffold ? computeProfiles(scaffold, refSelected) : [],
+    liveHashes: all.map(line => lineHash(line.text)),
+    scaffoldLiveHashes: refs.map(line => lineHash(line.text)),
+  }
 }

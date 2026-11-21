@@ -1,3 +1,5 @@
+import { useContext } from 'react'
+import { AuthContext } from '../auth/AuthContext'
 import { Check, ImagePlus, Pencil, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { gray } from '../lib/format'
@@ -121,6 +123,19 @@ function CustomThemeCard({ theme, selected }: { theme: CustomTheme; selected: bo
 }
 
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
+  const account = useContext(AuthContext)
+  const [deleting, setDeleting] = useState(false)
+  const [deletePassword, setDeletePassword] = useState('')
+  const [deleteError, setDeleteError] = useState('')
+  const [deleteBusy, setDeleteBusy] = useState(false)
+  async function confirmDeletion() {
+    if (!deletePassword || !account?.deleteAccount || deleteBusy) return
+    setDeleteBusy(true)
+    setDeleteError('')
+    try { await account.deleteAccount(deletePassword) }
+    catch (error) { setDeleteError(error instanceof Error ? error.message : 'Unable to delete your account.') }
+    finally { setDeletePassword(''); setDeleteBusy(false) }
+  }
   const { theme, underlineWidth, lens, showRhymes, customThemes, set } = useSettings()
   const dialogRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -289,6 +304,21 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             Reset to defaults
           </button>
         </footer>
+        {account?.deleteAccount && <section className="dialog-section">
+          <h3>Account</h3>
+          {!deleting
+            ? <button className="text-btn" onClick={() => setDeleting(true)}>Delete account</button>
+            : <form onSubmit={event => { event.preventDefault(); void confirmDeletion() }}>
+              <p>Permanently delete your account, lyrics, drafts, and Critique history on every device. Export anything you want to keep first.</p>
+              <label>Current password <input type="password" autoComplete="current-password" value={deletePassword} onChange={event => setDeletePassword(event.target.value)} required /></label>
+              {deleteError && <p role="alert">{deleteError}</p>}
+              <div>
+                <button className="text-btn" type="button" disabled={deleteBusy}
+                  onClick={() => { setDeleting(false); setDeletePassword(''); setDeleteError('') }}>Cancel</button>
+                <button className="primary-btn" type="submit" disabled={deleteBusy || !deletePassword}>Permanently delete account</button>
+              </div>
+            </form>}
+        </section>}
       </div>
     </div>
   )

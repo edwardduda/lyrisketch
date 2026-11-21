@@ -13,9 +13,20 @@
     "check:worker": "tsc -p tsconfig.worker.json",
     "types:worker": "wrangler types cloudflare/worker-configuration.d.ts --config ../wrangler.jsonc --include-runtime false",
     "dev:api": "wrangler dev --config ../wrangler.jsonc --port 8000",
-    "test:critique:browser": "node e2e/critique-server.mjs"
+    "test:critique:browser": "node e2e/critique-server.mjs",
+    "build:ios": "tsc -b && vite build --mode ios --outDir dist-ios",
+    "sync:ios": "npm run build:ios && cap sync ios && node scripts/fix-ios-package.mjs",
+    "open:ios": "npm run sync:ios && cap open ios"
   },
   "dependencies": {
+    "@capacitor/app": "8.1.2",
+    "@capacitor/clipboard": "8.0.1",
+    "@capacitor/core": "8.6.2",
+    "@capacitor/filesystem": "8.1.5",
+    "@capacitor/ios": "8.6.2",
+    "@capacitor/keyboard": "8.0.6",
+    "@capacitor/share": "8.0.3",
+    "@noble/hashes": "1.8.0",
     "@supabase/supabase-js": "2.118.0",
     "@tanstack/react-query": "^5.104.5",
     "@tiptap/core": "^3.32.0",
@@ -35,6 +46,7 @@
     "zustand": "^5.0.15"
   },
   "devDependencies": {
+    "@capacitor/cli": "8.6.2",
     "@electric-sql/pglite": "0.5.10",
     "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.6.8",

@@ -14,6 +14,8 @@ import { useSettings } from '../settings'
 import { editorBridge, openRhymeEditor, useUI } from '../store'
 import { AnalysisDecorations, analysisKey, paragraphTexts } from './analysisPlugin'
 
+import { isIOS } from '../native/platform'
+
 const SAVE_DELAY = 700
 
 function textToDoc(text: string) {
@@ -39,6 +41,7 @@ export const LyricEditor = memo(function LyricEditor({ draft }: { draft: Draft }
   const { run } = useAnalysisActions()
   const runRef = useRef(run)
   const timer = useRef<number | undefined>(undefined)
+  const localBase = useRef(draft.content)
   const pending = useRef<string | null>(null)
   const saveFailed = useRef(false)
   const isActiveDraft = () => useUI.getState().draftId === draft.id && useUI.getState().songId === draft.song_id
@@ -60,8 +63,9 @@ export const LyricEditor = memo(function LyricEditor({ draft }: { draft: Draft }
     saveFailed.current = false
     if (isActiveDraft()) set({ saveStatus: 'saving' })
     const operation = (async () => { try {
-      const saved = await api.saveDraft(draft.id, { content })
+      const saved = await api.saveDraft(draft.id, { content, ...(isIOS ? { local_base_content: localBase.current } : {}) })
       if (!ownsSession()) return
+      localBase.current = saved.content
       qc.setQueryData(keys.draft(draft.id), saved)
       if (isActiveDraft()) set({ saveStatus: pending.current == null ? 'saved' : 'dirty', savedAt: saved.updated_at })
       qc.invalidateQueries({ queryKey: ['songs'] })
@@ -76,6 +80,7 @@ export const LyricEditor = memo(function LyricEditor({ draft }: { draft: Draft }
     inFlight.current = operation
     await operation
     inFlight.current = null
+    if (isIOS && pending.current != null && !saveFailed.current) void saveRef.current()
   }
   const saveRef = useRef(save)
   useLayoutEffect(() => {
@@ -99,6 +104,7 @@ export const LyricEditor = memo(function LyricEditor({ draft }: { draft: Draft }
         if (selection) set({ critiqueSelection: selection.empty ? null : { draftId: draft.id, text: editor.state.doc.textBetween(selection.from, selection.to, '\n') } })
         pending.current = paragraphTexts(editor.state.doc).join('\n')
         set({ saveStatus: 'dirty' })
+        if (isIOS) { void saveRef.current(); return }
         window.clearTimeout(timer.current)
         timer.current = window.setTimeout(() => saveRef.current(), SAVE_DELAY)
       },
@@ -116,6 +122,12 @@ export const LyricEditor = memo(function LyricEditor({ draft }: { draft: Draft }
     },
     [draft.id],
   )
+
+  useEffect(() => {
+    if (!isIOS || !editor || editor.isDestroyed || inFlight.current || pending.current != null || localBase.current === draft.content) return
+    localBase.current = draft.content
+    editor.commands.setContent(textToDoc(draft.content), { emitUpdate: false })
+  }, [editor, draft.content])
 
   // Initialize status before paint, and flush on draft switch / unmount.
   useLayoutEffect(() => {

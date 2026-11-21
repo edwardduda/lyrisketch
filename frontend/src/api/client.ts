@@ -8,6 +8,8 @@ import type {
   SongDetail,
   SongSummary,
 } from './types'
+import { apiURL, isIOS } from '../native/platform'
+import { workspace } from '../native/workspace'
 import { beginRequest, SESSION_EXPIRED_EVENT } from '../auth/session'
 
 export class ApiError extends Error {
@@ -29,11 +31,11 @@ function offline(): ApiError {
   return new ApiError(0, OFFLINE_MESSAGE)
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function networkRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const scope = beginRequest()
   let res: Response
   try {
-    res = await fetch(`/api${path}`, {
+    res = await fetch(apiURL(path), {
       ...init,
       signal: scope.signal,
       headers: { 'Content-Type': 'application/json', ...(scope.token ? { Authorization: `Bearer ${scope.token}` } : {}), ...init?.headers },
@@ -54,7 +56,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         /* non-JSON error body */
       }
       if (!scope.current()) throw new DOMException('Session changed', 'AbortError')
-      if (res.status === 401) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+      if (res.status === 401 && !isIOS) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
       // The Vite dev proxy answers with a bare 5xx when the API process isn't running.
       if (detail == null && res.status >= 500) throw offline()
       throw new ApiError(res.status, detail ?? res.statusText)
@@ -63,6 +65,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     if (!scope.current()) throw new DOMException('Session changed', 'AbortError')
     return data
   } finally { scope.finish() }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const local = isIOS ? workspace() : undefined
+  if (local && /^\/(projects|songs|drafts|analysis)(?:[/?]|$)/.test(path)) return await local.handle(path, init) as T
+  if (local) path = await local.resolvePath(path)
+  return networkRequest(path, init)
 }
 
 const json = (method: string, body?: unknown): RequestInit => ({
@@ -80,7 +89,11 @@ export const api = {
   critiqueConfig: () => request<CritiqueConfig>('/critiques/config'),
   critiques: (draftId: number, before?: string) => request<Critique[]>(`/critiques?${new URLSearchParams({ draft_id: String(draftId), ...(before ? { before } : {}) })}`),
   critique: (id: string) => request<Critique>(`/critiques/${id}`),
-  createCritique: (input: CritiqueInput) => request<Critique>('/critiques', json('POST', input)),
+  createCritique: async (input: CritiqueInput) => {
+    const local = isIOS ? workspace() : undefined
+    if (local && input.draft_id != null) input = { ...input, draft_id: await local.serverDraft(input.draft_id) }
+    return request<Critique>('/critiques', json('POST', input))
+  },
   critiqueFeedback: (id: string, input: FeedbackInput) => request<Critique>(`/critiques/${id}/feedback`, json('POST', input)),
   critiqueConsent: (enabled: boolean) => request<{ enabled: boolean }>('/critiques/consent', json('PUT', { enabled })),
   me: () => request<{ id: string; email: string; profile: { first_name: string; last_name: string } | null }>('/me'),
@@ -108,7 +121,7 @@ export const api = {
   draft: (id: number) => request<Draft>(`/drafts/${id}`),
   createDraft: (song_id: number, copy_from?: number) =>
     request<Draft>(`/songs/${song_id}/drafts`, json('POST', { copy_from })),
-  saveDraft: (id: number, patch: { content?: string; name?: string }) =>
+  saveDraft: (id: number, patch: { content?: string; name?: string; local_base_content?: string }) =>
     request<Draft>(`/drafts/${id}`, json('PUT', patch)),
   deleteDraft: (id: number) => request<void>(`/drafts/${id}`, json('DELETE')),
   makeScaffold: (id: number) => request<Draft>(`/drafts/${id}/scaffold`, json('POST')),
