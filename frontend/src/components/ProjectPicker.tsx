@@ -1,15 +1,14 @@
 import { Check, ChevronDown, Folder } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { useProjects } from '../api/hooks'
 import type { SongDetail } from '../api/types'
 import { useProjectActions } from '../lib/useProjectActions'
 import { useFloatingPanel } from '../lib/useFloatingPanel'
 
 /** The song's project breadcrumb; opens a menu to move the song to another project. */
-export function ProjectPicker({ song }: { song: SongDetail }) {
+export function ProjectPicker({ song, open, setOpen }: { song: SongDetail; open: boolean; setOpen: (open: boolean) => void }) {
   const { data: projects = [] } = useProjects()
   const { moveSong } = useProjectActions()
-  const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const { ref: menuPanelRef, style: menuStyle } = useFloatingPanel(open, ref)
   const project = projects.find((p) => p.id === song.project_id)
@@ -26,7 +25,7 @@ export function ProjectPicker({ song }: { song: SongDetail }) {
       document.removeEventListener('pointerdown', close)
       document.removeEventListener('keydown', esc)
     }
-  }, [open])
+  }, [open, setOpen])
 
   return (
     <div className="menu-anchor breadcrumb-anchor" ref={ref}>

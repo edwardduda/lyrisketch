@@ -44,7 +44,7 @@ function ThemeMock({ tokens }: { tokens: ThemeTokens }) {
             <span style={{ borderColor: 'var(--good)' }}>my feet</span>
           </p>
           <p className="theme-mock-muted">8 syllables · rhymes with “street”</p>
-          <span className="theme-mock-btn">Analyze</span>
+          <span className="theme-mock-btn">Inspect</span>
         </div>
       </div>
     </div>

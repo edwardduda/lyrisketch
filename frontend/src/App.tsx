@@ -9,7 +9,7 @@ import { DraftStrip } from './components/DraftStrip'
 import { RhymePopover } from './components/RhymePopover'
 import { SettingsDialog } from './components/SettingsDialog'
 import { Sidebar } from './components/Sidebar'
-import { ToolsPanel, type ToolId } from './components/ToolsPanel'
+import { ToolsPanel } from './components/ToolsPanel'
 import { ScansionLoader } from './components/ScansionLoader'
 import { QueryNotice } from './components/QueryNotice'
 import { resolveWorkspaceState } from './lib/workspaceState'
@@ -130,7 +130,7 @@ export default function App({ syncStatus }: { syncStatus?: ReactNode }) {
   // Select only what App renders: a whole-store subscription would re-render the editor on
   // every selection change, and TipTap re-applies its state on each render, which fights an
   // in-progress drag selection.
-  const { projectId, songId, draftId, setDraft, sidebarOpen, toolsOpen, previewRevision, set } =
+  const { projectId, songId, draftId, setDraft, sidebarOpen, toolsOpen, toolsSheet, activeTool, previewRevision, set } =
     useUI(
       useShallow((s) => ({
         projectId: s.projectId,
@@ -139,6 +139,8 @@ export default function App({ syncStatus }: { syncStatus?: ReactNode }) {
         setDraft: s.setDraft,
         sidebarOpen: s.sidebarOpen,
         toolsOpen: s.toolsOpen,
+        toolsSheet: s.toolsSheet,
+        activeTool: s.activeTool,
         previewRevision: s.previewRevision,
         set: s.set,
       })),
@@ -160,10 +162,11 @@ export default function App({ syncStatus }: { syncStatus?: ReactNode }) {
   useLayoutEffect(() => {
     if (canvasRef.current) canvasRef.current.scrollTop = 0
   }, [songId, effectiveDraftId])
-  const [openTool, setOpenTool] = useState<ToolId>('analyze')
   const [epoch, setEpoch] = useState(0)
   const [settingsOpen, setSettingsOpen] = useState(false)
   useEffect(() => applySettings(), [])
+  // Each time tools reopen, the phone sheet starts at half height with the lyrics in view.
+  useEffect(() => { if (!toolsOpen) set({ toolsSheet: 'half' }) }, [toolsOpen, set])
   const { offline } = useApiStatus()
 
   // Open the first project and its most recent song on startup.
@@ -220,7 +223,7 @@ export default function App({ syncStatus }: { syncStatus?: ReactNode }) {
   }, [set, settingsOpen])
 
   return (
-    <div inert={signingOut} className={`app${sidebarOpen ? '' : ' no-sidebar'}${toolsOpen ? '' : ' no-tools'}`}>
+    <div inert={signingOut} className={`app${sidebarOpen ? '' : ' no-sidebar'}${toolsOpen ? '' : ' no-tools'}${toolsSheet === 'full' ? ' sheet-full' : ''}`}>
       {sidebarOpen && (
         <>
           <Sidebar onOpenSettings={() => setSettingsOpen(true)} />
@@ -259,11 +262,11 @@ export default function App({ syncStatus }: { syncStatus?: ReactNode }) {
           </div>
           {toolsOpen && <>
             <div className="scrim right" onClick={() => set({ toolsOpen: false })} />
-            <ToolsPanel key={effectiveDraftId ?? `song-${songId}`} draft={draft} open={openTool} setOpen={setOpenTool}
+            <ToolsPanel key={effectiveDraftId ?? `song-${songId}`} draft={draft} open={activeTool} setOpen={id => set({ activeTool: id })}
               loading={workspace.kind === 'loading'} unavailable={workspace.kind === 'error' ? 'The draft is unavailable. Retry loading it in the workspace.' : undefined} />
           </>}
         </div>
-        <DraftStrip key={`strip-${songId}`} song={song} activeDraftId={effectiveDraftId} />
+        <DraftStrip draft={draft} key={`strip-${songId}-${effectiveDraftId}`} song={song} activeDraftId={effectiveDraftId} />
         {syncStatus}
       </main>
       <RhymePopover />

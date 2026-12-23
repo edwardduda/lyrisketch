@@ -1,0 +1,3 @@
+# On-device rhyme model data (ml/phonetic-embeddings/export_mobile.py), kept out of regular history
+frontend/ios/App/App/Rhymes/rhyme-vectors.bin filter=lfs diff=lfs merge=lfs -text
+frontend/ios/App/App/Rhymes/RhymeEncoder.mlpackage/**/weight.bin filter=lfs diff=lfs merge=lfs -text

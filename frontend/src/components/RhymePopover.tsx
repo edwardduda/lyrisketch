@@ -16,10 +16,12 @@ export function RhymePopover() {
   const draftId = useUI((s) => s.draftId)
   const set = useUI((s) => s.set)
   const { ref, style } = useFloatingPanel(!!target, target ?? { x: 0, y: 0 })
+  const [error, setError] = useState(false)
   const [group, setGroup] = useState<string | null>(null)
   const [type, setType] = useState<RhymeType | null>(null)
 
   useEffect(() => {
+    setError(false)
     setGroup(target?.group ?? null)
     setType(target?.type ?? null)
   }, [target])
@@ -41,9 +43,20 @@ export function RhymePopover() {
   if (!target || draftId == null) return null
 
   const save = async (g: string | null, t: RhymeType | null) => {
-    const data = await api.editRhyme(draftId, target.alignKey, g, t)
-    qc.setQueryData(keys.analysis(draftId), data)
-    set({ rhymeEdit: null })
+    const key = keys.overrides(draftId)
+    try {
+      await api.editRhyme(draftId, target.alignKey, g, t)
+      await qc.cancelQueries({ queryKey: key })
+      qc.setQueryData<Awaited<ReturnType<typeof api.overrides>>>(key, old => {
+        const next = (old ?? []).filter(row => row.align_key !== target.alignKey)
+        if (g || t) next.push({ align_key: target.alignKey, group_label: g, rhyme_type: t })
+        return next
+      })
+      void qc.invalidateQueries({ queryKey: key })
+      if (useUI.getState().rhymeEdit === target) set({ rhymeEdit: null })
+    } catch {
+      if (useUI.getState().rhymeEdit === target) setError(true)
+    }
   }
 
   return (
@@ -70,6 +83,7 @@ export function RhymePopover() {
           </option>
         ))}
       </select>
+      {error && <p role="alert">Could not save the correction. Try again.</p>}
       <div className="popover-actions">
         <button className="text-btn" onClick={() => save(null, null)}>
           Reset to detected

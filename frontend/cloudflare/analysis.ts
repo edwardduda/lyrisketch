@@ -96,21 +96,30 @@ export function computeProfiles(draft: DraftInput, selected: AnalyzedLine[]): Li
   }
   return result
 }
-function assembledLines(draft: DraftInput): AnalyzedLine[] {
+// Only the editor supplies this cache. Server requests never share calculated feedback.
+export type SchemeCache = Map<number, Map<number, { key: string; info: ReturnType<typeof detectScheme> }>>
+function assembledLines(draft: DraftInput, schemes?: SchemeCache): AnalyzedLine[] {
   const cache = cachedProfiles(draft), lines = lyricLines(draft.content)
   const overrides = new Map(draft.overrides.map(o => [o.align_key, o]))
   for (const line of lines) { const p = cache.get(lineHash(line.text)); if (p?.text === line.text) line.profile = p }
   const sections = new Map<number, AnalyzedLine[]>()
   for (const line of lines) { const key = line.position.section_index; if (!sections.has(key)) sections.set(key, []); sections.get(key)!.push(line) }
-  for (const section of sections.values()) {
-    const info = detectScheme(section.map(l => endWord(l.profile)), section.map(l => overrides.get(l.position.align_key)))
+  const previous = schemes?.get(draft.id)
+  const next = new Map<number, { key: string; info: ReturnType<typeof detectScheme> }>()
+  for (const [index, section] of sections) {
+    const edits = section.map(l => overrides.get(l.position.align_key))
+    const key = schemes ? JSON.stringify([section.map(l => l.profile?.text), edits]) : ''
+    const cached = previous?.get(index)
+    const info = cached?.key === key ? cached.info : detectScheme(section.map(l => endWord(l.profile)), edits)
+    if (schemes) next.set(index, { key, info })
     section.forEach((line, i) => { line.rhyme = line.profile || info[i].overridden ? info[i] : null })
   }
+  schemes?.set(draft.id, next)
   return lines
 }
 const endWord = (p: LineProfile | null): WordProfile | null => p && p.end_word != null ? p.words[p.end_word] : null
-export function buildAnalysis(context: AnalysisContext): DraftAnalysis {
-  const lines = assembledLines(context.draft), refs = context.scaffold ? assembledLines(context.scaffold) : []
+export function buildAnalysis(context: AnalysisContext, schemes?: SchemeCache): DraftAnalysis {
+  const lines = assembledLines(context.draft, schemes), refs = context.scaffold ? assembledLines(context.scaffold, schemes) : []
   const refByKey = new Map(refs.map(l => [l.position.align_key, l])), candByKey = new Map(lines.map(l => [l.position.align_key, l]))
   for (const line of lines) {
     const ref = refByKey.get(line.position.align_key)

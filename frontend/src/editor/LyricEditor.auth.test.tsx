@@ -19,7 +19,7 @@ vi.mock('@tiptap/react', () => {
   return { EditorContent: () => null, useEditor: (options: { onUpdate: (event: unknown) => void }) => { mock.update = () => options.onUpdate({ editor }); return editor } }
 })
 vi.mock('../api/hooks', async importOriginal => ({ ...await importOriginal<typeof import('../api/hooks')>(), useAnalysis: () => ({ data: undefined }) }))
-vi.mock('../lib/useAnalysisActions', () => ({ useAnalysisActions: () => ({ run: () => {} }) }))
+vi.mock('../lib/useLiveAnalysis', () => ({ useLiveAnalysis: () => () => {} }))
 
 const draft: Draft = { id: 1, song_id: 2, name: 'Draft', ordinal: 0, is_scaffold: true, content: '', updated_at: '2026-10-21T00:00:00Z' }
 const session = (id: string) => ({ access_token: id, user: { id } }) as Session

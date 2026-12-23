@@ -11,6 +11,8 @@ export interface AnalysisMeta {
   analysis: DraftAnalysis | null
   lens: Lens
   showRhymes: boolean
+  showSyllables: boolean
+  showUnderlines: boolean
   inspectedLine: number | null
 }
 
@@ -44,12 +46,15 @@ function build(doc: PMNode, meta: AnalysisMeta): DecorationSet {
     else if (match.status === 'stale') classes.push('stale')
     else if (match.status === 'fresh' && match.line?.profile) {
       const line = match.line
+      if (meta.showSyllables) attrs['data-syllables'] = String(line.profile!.syllable_count)
+      if (!meta.showUnderlines) classes.push('no-underlines')
       const ls = lineScore(line, meta.lens)
       classes.push('analyzed', ls === null ? 'not-compared' : `line-${band(ls)}`)
       if (ls === null) attrs.title = 'Not compared to scaffold'
       const segs = segments(text, line, meta.lens).filter((seg) => seg.to > seg.from)
       const rhyme = meta.showRhymes && line.rhyme?.group ? line.rhyme : null
       segs.forEach((seg, k) => {
+        if (!meta.showUnderlines && !(rhyme && k === segs.length - 1)) return
         const attrs: Record<string, string> = {
           class: `seg ${seg.band === null ? 'unscored' : `band-${seg.band}`}${seg.uncertain ? ' uncertain' : ''}`,
           style: seg.score === null ? '' : `--seg-rest: ${gray(seg.score)}`,
@@ -98,7 +103,7 @@ export const AnalysisDecorations = Extension.create<{ onAnalyze: () => void }>({
         key: analysisKey,
         state: {
           init: (_, state) => {
-            const meta = { analysis: null, lens: 'auto' as Lens, showRhymes: true, inspectedLine: null }
+            const meta = { analysis: null, lens: 'auto' as Lens, showRhymes: true, showSyllables: true, showUnderlines: true, inspectedLine: null }
             return { ...meta, decorations: build(state.doc, meta) }
           },
           apply: (tr, prev, _old, state) => {

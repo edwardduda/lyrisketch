@@ -30,6 +30,7 @@ export function useDelete() {
     for (const id of draftIds) {
       qc.removeQueries({ queryKey: keys.draft(id) })
       qc.removeQueries({ queryKey: keys.analysis(id) })
+      qc.removeQueries({ queryKey: keys.overrides(id) })
       qc.removeQueries({ queryKey: keys.revisions(id) })
     }
     for (const id of ids) qc.removeQueries({ queryKey: keys.song(id) })

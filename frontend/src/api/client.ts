@@ -1,7 +1,6 @@
 import type { Critique, CritiqueConfig, CritiqueInput, FeedbackInput } from '../../shared/critique'
 import type {
   Draft,
-  DraftAnalysis,
   Project,
   Revision,
   RhymeType,
@@ -69,7 +68,7 @@ export async function networkRequest<T>(path: string, init?: RequestInit): Promi
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const local = isIOS ? workspace() : undefined
-  if (local && /^\/(projects|songs|drafts|analysis)(?:[/?]|$)/.test(path)) return await local.handle(path, init) as T
+  if (local && /^\/(projects|songs|drafts)(?:[/?]|$)/.test(path)) return await local.handle(path, init) as T
   if (local) path = await local.resolvePath(path)
   return networkRequest(path, init)
 }
@@ -78,12 +77,6 @@ const json = (method: string, body?: unknown): RequestInit => ({
   method,
   body: body === undefined ? undefined : JSON.stringify(body),
 })
-
-export interface AnalyzeBody {
-  draft_id: number
-  content?: string
-  line_numbers?: number[] | null
-}
 
 export const api = {
   critiqueConfig: () => request<CritiqueConfig>('/critiques/config'),
@@ -129,11 +122,7 @@ export const api = {
   restoreRevision: (id: number, rev: number) =>
     request<Draft>(`/drafts/${id}/revisions/${rev}/restore`, json('POST')),
 
-  analysis: (id: number) => request<DraftAnalysis>(`/drafts/${id}/analysis`),
-  analyze: (body: AnalyzeBody) =>
-    request<DraftAnalysis>('/analysis/analyze', json('POST', body)),
-  compare: (body: AnalyzeBody) =>
-    request<DraftAnalysis>('/analysis/compare', json('POST', body)),
+  overrides: (id: number) => request<import('../../cloudflare/rhyme').Override[]>(`/drafts/${id}/rhymes`),
   editRhyme: (id: number, align_key: string, group: string | null, type: RhymeType | null) =>
-    request<DraftAnalysis>(`/drafts/${id}/rhymes`, json('PUT', { align_key, group, type })),
+    request<void>(`/drafts/${id}/rhymes`, json('PUT', { align_key, group, type })),
 }

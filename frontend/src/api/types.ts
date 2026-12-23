@@ -142,3 +142,15 @@ export interface DraftAnalysis {
   is_scaffold: boolean
   has_scaffold: boolean
 }
+
+/** Rhyme suggestions from the phonetic embedding model (lib/rhymes.ts). */
+export type RhymeMode = 'perfect' | 'near' | 'all'
+export type RhymeKind = 'perfect' | 'near' | 'assonance' | 'slant'
+export interface RhymeSuggestion {
+  word: string
+  kind: RhymeKind
+  /** IPA, only from the on-device model */
+  phon?: string
+  /** cosine similarity, only from the on-device model */
+  score?: number
+}

@@ -8,7 +8,7 @@ whether the lyrics are good. That's the songwriter's job.
 
 The hosted version uses a TypeScript Cloudflare Worker and Supabase's Data API.
 See [docs/cloudflare.md](docs/cloudflare.md) for database setup, local development,
-tests and deployment. All analysis tools run in the Worker; no Python server is needed for the hosted version.
+tests and deployment. The browser and iOS app calculate writing feedback locally in a background worker.
 
 The hosted landing page is email/password login, with confirmed-email signup and
 private account workspaces. See [authentication setup and migration](docs/authentication.md)
@@ -32,13 +32,13 @@ On first start the Python API seeds a SQLite database
 
 ## Use it
 
-- **Analyze** (Tools panel or ⌘↵): runs on the current line, its section, or the whole song.
-  Nothing runs while you type.
-- **Compare to scaffold**: on any non-scaffold draft, scores each line against the matching
-  scaffold line. Hover a line to see green / yellow / red feedback; the Line inspector explains why.
+- **Writing feedback** runs when a draft opens and about one second after typing stops. Settings controls syllable counts, rhyme letters and underlines. Only the open draft and its reference keep computed results in memory.
+- **Inspect** (Tools or ⌘↵) shows line details and compares matching lines when a scaffold is available. If analysis fails twice, choose Retry in Inspect. Editing and autosave stay available.
 - **Rhyme chips**: the letters after each line. Click one to change its group or rhyme type.
-- **Drafts and revisions**: the bottom strip. The ⋯ menu sets the scaffold. The slider scrubs
-  autosaved revisions.
+- **Find rhymes** (Tools → Rhymes): perfect and near rhymes for the last word of the current
+  line, or any word you type. Click a suggestion to copy it, or **More ideas** for the next 20. Results come from the phonetic
+  embedding model in `ml/phonetic-embeddings`. The web editor loads the [FP16 SIMD search engine](frontend/rhyme-model/README.md) in the background.
+- **Drafts and revisions** live in the bottom strip. Use the slider below the tabs to preview earlier revisions of the active draft. Open the draft menu to set a scaffold, copy lyrics or export text. The song menu handles moving, renaming and deleting the song.
 
 ## Test
 

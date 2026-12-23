@@ -37,7 +37,7 @@ export function Staves() {
 
 const HERO_COPY = {
   headline: 'Write the song. See the structure.',
-  subhead: 'Track meter, rhyme, and craft as you write.',
+  subhead: 'Discover unexpected slant rhymes, get line-by-line critiques, and see where the stresses fall.',
 }
 
 /** Headline, subhead and optional actions; shared by the standalone hero and the sign-in page. */

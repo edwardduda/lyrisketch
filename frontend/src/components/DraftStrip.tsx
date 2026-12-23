@@ -1,15 +1,16 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Plus, Anchor } from 'lucide-react'
-import { api } from '../api/client'
-import { keys, useRevisions } from '../api/hooks'
-import type { SongDetail } from '../api/types'
+import { createWorkingDraft } from '../lib/createWorkingDraft'
+import { useRevisions } from '../api/hooks'
+import { DraftMenu } from './DraftMenu'
+import type { Draft, SongDetail } from '../api/types'
 import { QueryNotice } from './QueryNotice'
 import { ScansionLoader } from './ScansionLoader'
 import { clockTime } from '../lib/format'
-import { editorBridge, useUI } from '../store'
+import { useUI } from '../store'
 
-export function DraftStrip({ song, activeDraftId }: { song?: SongDetail; activeDraftId?: number | null }) {
+export function DraftStrip({ song, draft, activeDraftId }: { draft?: Draft; song?: SongDetail; activeDraftId?: number | null }) {
   const qc = useQueryClient()
   const { draftId: storedDraftId, setDraft, previewRevision, set } = useUI()
   const draftId = activeDraftId === undefined ? storedDraftId : activeDraftId
@@ -28,7 +29,7 @@ export function DraftStrip({ song, activeDraftId }: { song?: SongDetail; activeD
     const reveal = () => {
       const active = tabs.querySelector<HTMLElement>('[aria-selected="true"]')
       if (!active) return
-      tabs.scrollLeft = active.offsetLeft - (tabs.clientWidth - active.offsetWidth) / 2
+      tabs.scrollLeft = (active.parentElement?.offsetLeft ?? 0) - (tabs.clientWidth - active.offsetWidth) / 2
     }
     reveal()
     const observer = new ResizeObserver(reveal)
@@ -45,13 +46,7 @@ export function DraftStrip({ song, activeDraftId }: { song?: SongDetail; activeD
     if (!song || adding) return
     setAdding(true); setError('')
     try {
-      await editorBridge.flush()
-      const created = await api.createDraft(song.id, draftId ?? undefined)
-      qc.setQueryData(keys.draft(created.id), created)
-      qc.setQueryData<SongDetail>(keys.song(song.id), current => current && ({
-        ...current, drafts: [...current.drafts.filter(d => d.id !== created.id), created],
-      }))
-      await qc.invalidateQueries({ queryKey: keys.song(song.id) })
+      const created = await createWorkingDraft(qc, song.id, draftId ?? undefined)
       if (useUI.getState().songId === song.id) setDraft(created.id)
     } catch { setError('Could not create a draft. Try again.') }
     finally { setAdding(false) }
@@ -75,20 +70,22 @@ export function DraftStrip({ song, activeDraftId }: { song?: SongDetail; activeD
         <div className="draft-tabs" role="tablist" aria-label="Drafts" ref={tabsRef}>
           {!drafts.length && <span className="draft-tab active draft-placeholder" aria-hidden="true"><span className="draft-name">Drafts</span><span className="draft-dot" /></span>}
           {drafts.map((d) => (
-            <button
-              key={d.id}
-              role="tab"
-              aria-selected={d.id === draftId}
-              className={`draft-tab${d.id === draftId ? ' active' : ''}`}
-              onClick={() => setDraft(d.id)}
-              title={d.is_scaffold ? 'Scaffold: other drafts are compared against this one' : undefined}
-            >
-              <span className="draft-name">
-                {d.is_scaffold && <Anchor size={11} className="scaffold-icon" />}
-                <span className="draft-name-text">{d.name}</span>
-              </span>
-              <span className="draft-dot" />
-            </button>
+            <div className="draft-option" key={d.id} role="presentation">
+              <button
+                role="tab"
+                aria-selected={d.id === draftId}
+                className={`draft-tab${d.id === draftId ? ' active' : ''}`}
+                onClick={() => setDraft(d.id)}
+                title={d.is_scaffold ? 'Scaffold: other drafts are compared against this one' : undefined}
+              >
+                <span className="draft-name">
+                  {d.is_scaffold && <Anchor size={11} className="scaffold-icon" />}
+                  <span className="draft-name-text">{d.name}</span>
+                </span>
+                <span className="draft-dot" />
+              </button>
+              {song && draft && d.id === draft.id && <DraftMenu song={song} draft={draft} />}
+            </div>
           ))}
           <button className="draft-tab add" onClick={addDraft} disabled={!song || adding} aria-label="New draft from this one">
             {adding ? <ScansionLoader size="sm" feet={2} label="Creating draft" /> : <Plus size={15} />}

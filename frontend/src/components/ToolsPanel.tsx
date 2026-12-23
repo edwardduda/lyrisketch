@@ -1,26 +1,23 @@
 import { CritiquePanel } from './CritiquePanel'
 import {
-  GitCompareArrows,
-  ScanText,
+  Search,
   SlidersHorizontal,
   Sparkles,
-  Settings2,
   X,
 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { createContext, useContext, useState, type ReactNode } from 'react'
-import { QueryNotice } from './QueryNotice'
-import { api } from '../api/client'
-import { keys, useAnalysis, useSong } from '../api/hooks'
-import type { AnalyzedLine, Draft, LineComparison, SongDetail } from '../api/types'
+import { createContext, useContext, useRef, useState, type ReactNode } from 'react'
+import { createWorkingDraft } from '../lib/createWorkingDraft'
+import { useAnalysis, useOverrides, useSong } from '../api/hooks'
+import type { AnalyzedLine, Draft, LineComparison } from '../api/types'
 import { band, groupHue, RHYME_LABELS, stressedWord } from '../lib/format'
-import { useAnalysisActions, type Mode, type Scope } from '../lib/useAnalysisActions'
-import { useSettings, type Lens } from '../settings'
-import { editorBridge, openRhymeEditor, useUI } from '../store'
+import { openRhymeEditor, useUI, type ToolId } from '../store'
 import { LineFocus } from './LineFocus'
+import { RhymeFinder } from './RhymeFinder'
+import { isTouch } from '../lib/phone'
 import { ScansionLoader } from './ScansionLoader'
 
-export type ToolId = 'critique' | 'analyze' | 'compare' | 'rhyme' | 'inspector' | 'settings'
+export type { ToolId } from '../store'
 
 interface Props {
   draft: Draft | undefined
@@ -40,8 +37,8 @@ function Tool(props: {
   children: ReactNode
 }) {
   const availability = useContext(ToolAvailability)
-  const waiting = props.id !== 'settings' && availability.loading
-  const unavailable = props.id !== 'settings' && availability.unavailable
+  const waiting = availability.loading
+  const unavailable = availability.unavailable
   if (!props.open) return null
   return (
     <section className="tool open" aria-labelledby={`tool-title-${props.id}`}>
@@ -51,51 +48,6 @@ function Tool(props: {
       </div>
       <div className="tool-body" aria-busy={!!waiting}>{waiting ? <ScansionLoader size="sm" label="Loading tool" /> : unavailable ? <p className="tool-hint">{unavailable}</p> : props.children}</div>
     </section>
-  )
-}
-
-function ScopeButtons({ mode, disabled, lineNumber }: { mode: Mode; disabled?: boolean; lineNumber?: number }) {
-  const { run, pending, error, summary } = useAnalysisActions()
-  const selection = useUI((s) => s.selectedLines)
-  const selected = lineNumber == null ? selection : [lineNumber]
-  const busy = (scope: Scope) => pending?.mode === mode && pending.scope === scope
-  const btn = (scope: Scope, label: string) => (
-    <button
-      className="scope-btn"
-      disabled={disabled || !!pending || (scope !== 'song' && !selected.length)}
-      onClick={() => run(mode, scope, selected)}
-    >
-      {busy(scope) ? <ScansionLoader size="sm" feet={2} meter={mode === 'compare' ? 'trochaic' : 'iambic'} label="Working" /> : label}
-    </button>
-  )
-  return (
-    <>
-      <div className="scope-row">
-        {btn('selection', selected.length > 1 ? `${selected.length} lines` : 'This line')}
-        {btn('section', 'Section')}
-        {btn('song', 'Whole song')}
-      </div>
-      {!disabled && !selected.length && (
-        <p className="tool-hint small">Click into a lyric line to enable “This line” and “Section”.</p>
-      )}
-      {error ? (
-        <p className="tool-error">{error.message}</p>
-      ) : (
-        summary && <p className="tool-success">{summary}</p>
-      )}
-    </>
-  )
-}
-
-function AnalyzeSongButton({ label = 'Analyze whole song', lineNumber }: { label?: string; lineNumber?: number }) {
-  const { run, pending, error } = useAnalysisActions()
-  return (
-    <>
-      <button className="scope-btn wide" disabled={!!pending} onClick={() => run('analyze', lineNumber == null ? 'song' : 'selection', lineNumber == null ? undefined : [lineNumber])}>
-        {pending ? <ScansionLoader size="sm" feet={2} label="Working" /> : label}
-      </button>
-      {error && <p className="tool-error">{error.message}</p>}
-    </>
   )
 }
 
@@ -110,13 +62,7 @@ function CompareFromScaffold({ draft }: { draft: Draft }) {
     if (creating) return
     setCreating(true); setCreateError('')
     try {
-      await editorBridge.flush()
-      const created = await api.createDraft(draft.song_id, draft.id)
-      qc.setQueryData(keys.draft(created.id), created)
-      qc.setQueryData<SongDetail>(keys.song(draft.song_id), current => current && ({
-        ...current, drafts: [...current.drafts.filter(d => d.id !== created.id), created],
-      }))
-      await qc.invalidateQueries({ queryKey: keys.song(draft.song_id) })
+      const created = await createWorkingDraft(qc, draft.song_id, draft.id)
       if (useUI.getState().draftId === draft.id) setDraft(created.id)
     } catch { setCreateError('Could not create a draft. Please try again.') }
     finally { setCreating(false) }
@@ -180,17 +126,7 @@ export function Inspector({
   status: string
 }) {
   if (status === 'stale' || !line?.profile)
-    return (
-      <>
-        {line && <div className="inspector"><p className="inspect-text">{line.text}</p></div>}
-        <p className="tool-hint">
-          {status === 'stale'
-            ? 'This line changed since it was analyzed. Analyze it again to refresh.'
-            : 'Analyze this line to see its syllables, stress and rhyme.'}
-        </p>
-        <AnalyzeSongButton label={line ? 'Analyze this line' : 'Analyze whole song'} lineNumber={line?.position.line_number} />
-      </>
-    )
+    return <p className="tool-hint">Line details will appear after analysis.</p>
   const p = line.profile
   const [lo, hi] = p.syllable_range
   return (
@@ -204,7 +140,7 @@ export function Inspector({
         <div>
           <span className="stat-value cap">{p.meter.name}</span>
           <span className="stat-label">
-            {p.meter.feet} feet · {Math.round(p.meter.fit * 100)}% fit
+            {p.meter.feet} {p.meter.feet === 1 ? 'foot' : 'feet'} · {Math.round(p.meter.fit * 100)}% fit
           </span>
         </div>
         {line.rhyme?.group && (
@@ -231,7 +167,7 @@ export function Inspector({
         )}
       </div>
       <code className="pattern">{p.pattern}</code>
-      <details className="word-details" open>
+      <details className="word-details">
       <summary>Word breakdown <span>{p.words.length} words</span></summary>
       <table className="word-table">
         <tbody>
@@ -247,24 +183,56 @@ export function Inspector({
         </tbody>
       </table>
       </details>
-      <Meter value={p.meter.fit} label="Meter fit" />
+
     </div>
+  )
+}
+
+/** Phone sheet grabber: tap toggles half/full; swipe up expands, swipe down shrinks or closes. */
+function SheetHandle() {
+  const sheet = useUI((s) => s.toolsSheet)
+  const set = useUI((s) => s.set)
+  const start = useRef<number | null>(null)
+  const swiped = useRef(false)
+  const full = sheet === 'full'
+  return (
+    <button
+      className="sheet-handle"
+      aria-label={full ? 'Shrink tools to show more lyrics' : 'Expand tools'}
+      aria-expanded={full}
+      onPointerDown={(e) => { start.current = e.clientY; swiped.current = false }}
+      onPointerUp={(e) => {
+        if (start.current == null) return
+        const dy = e.clientY - start.current
+        start.current = null
+        if (Math.abs(dy) < 24) return
+        swiped.current = true
+        if (dy < 0) set({ toolsSheet: 'full' })
+        else if (full) set({ toolsSheet: 'half' })
+        else set({ toolsOpen: false })
+      }}
+      onPointerCancel={() => { start.current = null }}
+      onClick={() => {
+        if (swiped.current) { swiped.current = false; return }
+        set({ toolsSheet: full ? 'half' : 'full' })
+      }}
+    >
+      <span aria-hidden="true" />
+    </button>
   )
 }
 
 export function ToolsPanel({ draft, open, setOpen, loading, unavailable }: Props) {
   const analysisQuery = useAnalysis(draft?.id ?? null)
   const analysis = analysisQuery.data
-  const needsAnalysis = ['inspector', 'compare', 'rhyme'].includes(open)
-  const waitingAnalysis = !!draft && needsAnalysis && !analysis && analysisQuery.isPending
-  const { set } = useUI()
-  const { lens, showRhymes, set: setSettings } = useSettings()
-  const isScaffold = !!draft?.is_scaffold
-  const anyAnalyzed = !!analysis?.lines.some((l) => l.profile)
-
+  const corrections = useOverrides(draft?.id ?? null)
+  const issue = useUI(s => s.analysisIssue)
+  const preview = useUI(s => s.previewRevision)
+  const set = useUI((s) => s.set)
   return (
-    <ToolAvailability.Provider value={{ loading: loading || waitingAnalysis, unavailable: unavailable ?? (!draft ? 'Open a draft to use this tool.' : needsAnalysis && !analysis && analysisQuery.isError ? 'Analysis is unavailable.' : undefined) }}>
+    <ToolAvailability.Provider value={{ loading, unavailable: unavailable ?? (!draft ? 'Open a draft to use this tool.' : preview ? 'Return to the current draft to use tools.' : undefined) }}>
     <aside className="tools" id="song-tools" aria-label="Song tools">
+      <SheetHandle />
       <div className="tools-head">
         <Sparkles size={22} strokeWidth={1.5} />
         <span>Tools</span>
@@ -275,49 +243,22 @@ export function ToolsPanel({ draft, open, setOpen, loading, unavailable }: Props
 
       <nav className="tool-switcher" aria-label="Choose a tool">
         {([
-          ['analyze', ScanText, 'Analyze'],
-          ['critique', Sparkles, 'Critique'],
-          ['compare', GitCompareArrows, 'Compare'],
           ['inspector', SlidersHorizontal, 'Inspect'],
-          ['rhyme', Sparkles, 'Rhymes'],
-          ['settings', Settings2, 'Display'],
+          ['rhyme', Search, 'Rhymes'],
+          ['critique', Sparkles, 'Critique'],
         ] as const).map(([id, Icon, label]) => <button key={id} className={open === id ? 'active' : ''}
-          aria-pressed={open === id} aria-label={id === 'inspector' ? 'Line inspector' : id === 'compare' ? 'Compare to scaffold' : label}
+          aria-pressed={open === id} aria-label={id === 'inspector' ? 'Line inspector' : label}
           onClick={() => setOpen(id)}><Icon size={18} /><span>{label}</span></button>)}
       </nav>
-
-      {draft && needsAnalysis && analysisQuery.isError && <QueryNotice query={analysisQuery} label="analysis" />}
-      <Tool id="analyze" icon={<ScanText size={18} />} title="Analyze" open={open === 'analyze'}>
-        <ScopeButtons mode="analyze" />
-        <p className="tool-hint">
-          Syllables, stress, meter, parts of speech and rhyme. Runs only when you ask.{' '}
-          <kbd>⌘</kbd>
-          <kbd>↵</kbd> analyzes the current line.
-        </p>
-      </Tool>
 
       <Tool id="critique" icon={<Sparkles size={18} />} title="Critique" open={open === 'critique'}>
         {draft ? <CritiquePanel key={draft.id} draft={draft} /> : <p className="tool-hint">Open a draft to request a critique.</p>}
       </Tool>
 
-      <Tool id="compare" icon={<GitCompareArrows size={18} />} title="Compare to scaffold" open={open === 'compare'}>
-        {isScaffold && draft ? (
-          <CompareFromScaffold draft={draft} />
-        ) : (
-          <>
-            {draft && <LineFocus draft={draft} analysis={analysis} compare before={(line) => <>
-              <ScopeButtons mode="compare" lineNumber={line.position.line_number} disabled={!analysis?.has_scaffold} />
-              <p className="tool-hint">Check how your lyrics fit the scaffold, one matching line at a time.</p>
-            </>}>{(line) => <>
-              {line.comparison ? <ComparisonView c={line.comparison} />
-                : <p className="tool-hint">Run a comparison to see fit scores for the current lyrics.</p>}
-            </>}</LineFocus>}
-          </>
-        )}
-      </Tool>
-
-      <Tool id="rhyme" icon={<Sparkles size={18} />} title="Rhyme scheme" open={open === 'rhyme'}>
-        {analysis?.sections.length ? (
+      <Tool id="rhyme" icon={<Search size={18} />} title="Rhymes" open={open === 'rhyme'}>
+        {draft && <RhymeFinder key={draft.id} draft={draft} />}
+        <h3 className="tool-subhead">Rhyme scheme</h3>
+        {issue ? <p className="tool-hint">Open Inspect for analysis details.</p> : !analysis ? <p className="tool-hint">Checking rhymes…</p> : analysis.sections.length ? (
           <ul className="scheme-list">
             {analysis.sections.map((s) => (
               <li key={s.section_index}>
@@ -339,63 +280,23 @@ export function ToolsPanel({ draft, open, setOpen, loading, unavailable }: Props
         ) : (
           <p className="tool-hint">Add a [Section] header and some lines to see the scheme.</p>
         )}
-        {anyAnalyzed ? (
-          <p className="tool-hint small">
-            Click a letter at the end of a line to change its group or rhyme type.
-          </p>
-        ) : (
-          <>
-            <p className="tool-hint small">Rhymes appear after the lines are analyzed.</p>
-            <AnalyzeSongButton />
-          </>
-        )}
+        {analysis?.sections.length ? <p className="tool-hint small">
+          {isTouch() ? 'Tap' : 'Click'} a rhyme letter to change its group or type. You can also edit it in Inspect.
+        </p> : null}
       </Tool>
 
       <Tool id="inspector" icon={<SlidersHorizontal size={18} />} title="Line inspector" open={open === 'inspector'}>
-        <p className="tool-hint">Explore this line’s syllables, stress, meter, pronunciation and rhyme.</p>
-        {draft ? <LineFocus draft={draft} analysis={analysis}>{(line, status) =>
-          <Inspector line={line} status={status} />
-        }</LineFocus> : <p className="tool-hint">Open a draft to inspect its lines.</p>}
-      </Tool>
-
-      <Tool id="settings" icon={<Settings2 size={18} />} title="Display" open={open === 'settings'}>
-        <div className="field">
-          <span className="field-label">Underline shows</span>
-          <div className="segmented">
-            {(
-              [
-                ['auto', 'Best available'],
-                ['scaffold', 'Scaffold fit'],
-                ['meter', 'Meter fit'],
-              ] as [Lens, string][]
-            ).map(([value, label]) => (
-              <button key={value} className={lens === value ? 'on' : ''} onClick={() => setSettings({ lens: value })}>
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <label className="toggle">
-          <input type="checkbox" checked={showRhymes} onChange={(e) => setSettings({ showRhymes: e.target.checked })} />
-          Show rhyme markers
-        </label>
-        <div className="legend">
-          <span>
-            <i className="swatch rest" /> Stronger underline contrast = weaker fit
-          </span>
-          <span>
-            <i className="swatch good" /> Fits
-          </span>
-          <span>
-            <i className="swatch fair" /> Close
-          </span>
-          <span>
-            <i className="swatch poor" /> Breaks structure
-          </span>
-          <span>
-            <i className="swatch dotted" /> Not in dictionary (estimated)
-          </span>
-        </div>
+        {corrections.isError && <p className="tool-error" role="alert">Could not load saved rhyme corrections.{' '}
+          <button className="text-btn" onClick={() => void corrections.refetch()}>Retry</button></p>}
+        {issue && <p className="tool-error" role="alert">{issue.message} {issue.retry &&
+          <button className="text-btn" onClick={issue.retry}>Retry</button>}</p>}
+        {draft && <>
+          <LineFocus draft={draft} analysis={analysis} compare={!draft.is_scaffold}>{(line, status) => <>
+            {line.comparison && <ComparisonView c={line.comparison} />}
+            <Inspector line={line} status={status} />
+          </>}</LineFocus>
+          {draft.is_scaffold && <CompareFromScaffold draft={draft} />}
+        </>}
       </Tool>
     </aside>
     </ToolAvailability.Provider>

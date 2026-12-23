@@ -9,29 +9,30 @@ import { gsap } from 'gsap'
 export const TIMING = {
   /** Draft 1 (the scaffold) types in. */
   type: { start: 0, end: 4 },
-  /** Analyze is pressed, the loader runs, then "Analyzed 4 lines." */
+  /** Typing pauses, the loader runs, then "Analyzed 4 lines." */
   analyze: { start: 4, end: 5.4 },
+  rhymes: { start: 5.4, end: 14.4 },
+  critique: { start: 14.4, end: 24.4 },
   /** Per-word meter-fit underlines draw in reading order. */
-  underlines: { start: 5.4, end: 7 },
-  rhymes: { start: 7, end: 8 },
+  underlines: { start: 24.4, end: 26 },
   /** A simulated hover steps through the lines, an equal share each, with the line inspector. */
-  inspect: { start: 8, end: 12 },
+  inspect: { start: 26, end: 42 },
   /** The Draft 2 tab opens and its text replaces Draft 1. */
-  switch: { start: 12, end: 12.8 },
-  /** Compare is pressed, the loader runs, then "Compared 4 lines, average fit 87%." */
-  compare: { start: 12.8, end: 14.2 },
+  switch: { start: 42, end: 42.8 },
+  /** The working draft opens, the loader runs, then the average fit appears. */
+  compare: { start: 42.8, end: 44.2 },
   /** Underlines draw again, shaded by fit to the scaffold, then the rhyme chips. */
-  fit: { start: 14.2, end: 15.6 },
+  fit: { start: 44.2, end: 45.6 },
   /** The weakest line is hovered and the compare panel shows it next to its scaffold line. */
-  pair: { start: 15.6, end: 20 },
-  hold: { start: 20, end: 21.5 },
+  pair: { start: 45.6, end: 50 },
+  hold: { start: 50, end: 56 },
   fade: 0.5,
   loopFrom: 'analyze',
   /** Keystroke rhythm: random spread per key, and how much longer a new word or line waits. */
   typing: { jitter: 0.45, wordPause: 1.8, linePause: 5, seed: 7 },
 }
 export type Timing = typeof TIMING
-export const LAYERS = ['type', 'analyze', 'underlines', 'rhymes', 'inspect', 'switch', 'compare', 'fit', 'pair', 'hold'] as const
+export const LAYERS = ['type', 'analyze', 'rhymes', 'critique', 'underlines', 'inspect', 'switch', 'compare', 'fit', 'pair', 'hold'] as const
 
 /** Layout positions measured by LyricSheet, in px within the lines block. */
 export type Geometry = { chars: { left: number; right: number; top: number }[] }
@@ -39,7 +40,6 @@ export type Geometry = { chars: { left: number; right: number; top: number }[] }
 /** Chip opacity at rest and on hover, matching .seg.rhyme-end::after in the editor. */
 const CHIP_REST = 0.6
 /** Opacity of a running scope button, matching button:disabled in index.css. */
-const DISABLED = 0.45
 const SWAP = 0.35
 
 // Small seeded PRNG so the "uneven" typing rhythm is the same on every load and scrub.
@@ -104,13 +104,10 @@ export function buildHeroTimeline(root: HTMLElement, geo: Geometry, timing: Timi
   })
   tl.to(cursor, { opacity: 0, duration: 0.3 }, timing.type.end - 0.3)
 
-  // Running a scope button, as in the editor: the button keeps its size, dims to the disabled
-  // look (button:disabled in index.css), and the loader replaces the label until it finishes.
-  const press = (action: Element | undefined, status: Element | undefined, w: { start: number; end: number }) => {
+  const feedback = (action: Element | undefined, status: Element | undefined, w: { start: number; end: number }) => {
     if (!action) return
     const aq = gsap.utils.selector(action)
     const done = w.end - 0.35
-    tl.to(action, { opacity: DISABLED, duration: 0.12 }, w.start)
     tl.fromTo(aq('.sheet-action-label'), { opacity: 1 }, { opacity: 0, duration: 0.1 }, w.start)
     tl.fromTo(aq('.sheet-pulse'), { opacity: 0 }, { opacity: 1, duration: 0.1 }, w.start)
     tl.to(aq('.sheet-pulse'), { opacity: 0, duration: 0.1 }, done)
@@ -139,11 +136,30 @@ export function buildHeroTimeline(root: HTMLElement, geo: Geometry, timing: Timi
     if (chip.length) tl.to(chip, { opacity: CHIP_REST, duration: 0.2 }, off)
   }
 
-  // Draft 1: analyze, underlines, rhymes, then the inspector walks the lines.
-  press(analyze, analyzed, timing.analyze)
-  draw(a1.rests, timing.underlines)
-  pop(a1.chips, timing.rhymes)
+  feedback(analyze, analyzed, timing.analyze)
   const lines1 = d1('.sheet-line[data-line]')
+  const preview = (selector: string, w: { start: number; end: number }) => {
+    const card = q(selector)[0]
+    if (!card) return
+    tl.fromTo(card, { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.3 }, w.start)
+    tl.to(card, { opacity: 0, duration: 0.2 }, w.end - 0.2)
+  }
+  pop(a1.chips, { start: timing.rhymes.start, end: timing.rhymes.start + 1 })
+  const endings = d1('.sheet-end-tint')
+  if (endings.length) {
+    tl.to(endings, { opacity: 1, duration: 0.3, stagger: 0.23 }, timing.rhymes.start)
+    tl.to(endings, { opacity: 0, duration: 0.2 }, timing.rhymes.end - 0.2)
+  }
+  preview('.sheet-rhymes', timing.rhymes)
+  preview('.sheet-critique', timing.critique)
+  if (q('.sheet-critique').length) {
+    const last = a1.highlights.at(-1)
+    if (last) {
+      tl.to(last, { opacity: 1, duration: 0.2 }, timing.critique.start)
+      tl.to(last, { opacity: 0, duration: 0.2 }, timing.critique.end - 0.2)
+    }
+  }
+  draw(a1.rests, timing.underlines)
   const ins = timing.inspect
   const step = (ins.end - ins.start) / Math.max(1, lines1.length)
   tl.fromTo(inspector, { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.35, ease: 'power2.out' }, ins.start)
@@ -155,7 +171,7 @@ export function buildHeroTimeline(root: HTMLElement, geo: Geometry, timing: Timi
     tl.to([draft1, tab1, inspector, analyzed, analyze], { opacity: 0, duration: SWAP }, sw)
     tl.to([draft2, tab2, compare], { opacity: 1, duration: SWAP }, sw + 0.2)
 
-    press(compare, compared, timing.compare)
+    feedback(compare, compared, timing.compare)
     const f = timing.fit
     const split = f.start + (f.end - f.start) * 0.7
     draw(a2.rests, { start: f.start, end: split })

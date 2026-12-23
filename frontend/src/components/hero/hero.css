@@ -131,21 +131,15 @@
   justify-content: flex-end;
   min-height: 32px;
 }
-/* Same box as .scope-btn in index.css, so it matches the editor's button at rest and while it
-   runs. The label and the loader share one grid cell, so the size never changes; Analyze and
-   Compare share one slot and cross-fade. */
 .sheet-actions { display: grid; justify-items: end; }
 .sheet-action {
   grid-area: 1 / 1;
   display: grid;
   place-items: center;
   padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--canvas);
+  color: var(--muted);
   font-size: 13px;
   line-height: normal;
-  color: var(--text);
 }
 .sheet-action > * { grid-area: 1 / 1; }
 .sheet-action-label { display: inline-flex; align-items: center; gap: 6px; }
@@ -374,6 +368,39 @@
   .cmp-pair, .sheet-note:not(:first-child) { display: none; }
 }
 
+@container (max-width: 350px) {
+  .sheet-lines { font-size: clamp(12px, 4cqi, 14px); }
+  .sheet-chip { left: calc(100% + 4px); width: 18px; }
+  .sheet-panel { width: 100%; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hero-staff, .sheet-cursor > span { animation: none; }
 }
+
+.sheet-rhymes, .sheet-critique { opacity: 0; line-height: 1.5; }
+.is-static .sheet-panels { row-gap: 10px; }
+.is-static .sheet-panel { grid-area: auto; opacity: 1; }
+/* The three examples refer to the original verse. */
+.is-static.has-rewrite :is(.sheet-action, .sheet-status, .sheet-draft):first-child { opacity: 1; }
+.is-static.has-rewrite :is(.sheet-action, .sheet-status, .sheet-draft):nth-child(2),
+.is-static.has-rewrite .sheet-strip { display: none; }
+.sheet-rhyme-pair {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto 1fr auto 1fr;
+  gap: 10px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+  font-size: 15px;
+}
+.sheet-rhyme-pair strong:first-of-type { text-align: right; }
+.sheet-rhyme-pair span:last-of-type { color: var(--muted); }
+.sheet-end-tint {
+  position: absolute;
+  inset: 0 -3px;
+  border-radius: 4px;
+  background: oklch(0.7 0.14 var(--hue) / 22%);
+  opacity: 0;
+}
+.is-static .sheet-end-tint { opacity: 1; }

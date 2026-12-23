@@ -1,13 +1,6 @@
-import { analyzeScope, buildAnalysis } from '../../cloudflare/analysis'
-import type { AnalysisContext, DraftInput } from '../../cloudflare/analysis'
+import { AnalysisLimitError, analyzeScope, buildAnalysis } from '../../cloudflare/analysis'
+import type { AnalysisContext, DraftInput, SchemeCache } from '../../cloudflare/analysis'
 import type { LineProfile } from '../api/types'
-
-export interface AnalysisJob {
-  id: number
-  context: AnalysisContext
-  mode: 'read' | 'analyze' | 'compare'
-  numbers: number[] | null
-}
 
 function addProfiles(draft: DraftInput, profiles: LineProfile[]): DraftInput {
   return { ...draft, profiles: [...draft.profiles, ...profiles.map(profile => ({
@@ -15,18 +8,34 @@ function addProfiles(draft: DraftInput, profiles: LineProfile[]): DraftInput {
   }))] }
 }
 
-self.addEventListener('message', (event: MessageEvent<AnalysisJob>) => {
-  const { id, context, mode, numbers } = event.data
+// A preview worker belongs to one open draft. Retain only profiles still in its text.
+const schemes: SchemeCache = new Map()
+const cache = new Map<number, DraftInput['profiles']>()
+function preview(input: DraftInput) {
+  const draft = { ...input, profiles: cache.get(input.id) ?? [] }
+  const computed = analyzeScope({ draft, scaffold: null }, false, null)
+  const live = new Set(computed.liveHashes)
+  const next = addProfiles(draft, computed.profiles)
+  next.profiles = next.profiles.filter(p => live.has(p.text_hash))
+  cache.set(input.id, next.profiles)
+  return next
+}
+
+type PreviewJob = { id: number; context: AnalysisContext }
+self.addEventListener('message', (event: MessageEvent<PreviewJob>) => {
+  const { id, context } = event.data
   try {
-    const computed = mode === 'read'
-      ? { profiles: [], scaffoldProfiles: [] }
-      : analyzeScope(context, mode === 'compare', numbers)
-    const result = buildAnalysis({
-      draft: addProfiles(context.draft, computed.profiles),
-      scaffold: context.scaffold && addProfiles(context.scaffold, computed.scaffoldProfiles),
-    })
-    self.postMessage({ id, result, ...computed })
+    for (const key of cache.keys()) {
+      if (key === context.draft.id || key === context.scaffold?.id) continue
+      cache.delete(key)
+      schemes.delete(key)
+    }
+    const draft = preview(context.draft)
+    const scaffold = context.scaffold && preview(context.scaffold)
+    const result = buildAnalysis({ draft, scaffold }, schemes)
+    const reference = scaffold && buildAnalysis({ draft: scaffold, scaffold: null }, schemes)
+    self.postMessage({ id, result, reference })
   } catch (error) {
-    self.postMessage({ id, error: error instanceof Error ? error.message : 'Analysis failed.' })
+    self.postMessage({ id, limit: error instanceof AnalysisLimitError, error: error instanceof Error ? error.message : 'Analysis failed.' })
   }
 })

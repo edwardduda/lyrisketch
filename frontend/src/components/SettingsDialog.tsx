@@ -136,7 +136,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
     catch (error) { setDeleteError(error instanceof Error ? error.message : 'Unable to delete your account.') }
     finally { setDeletePassword(''); setDeleteBusy(false) }
   }
-  const { theme, underlineWidth, lens, showRhymes, customThemes, set } = useSettings()
+  const { theme, underlineWidth, lens, showRhymes, showSyllables, showUnderlines, customThemes, set } = useSettings()
   const dialogRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const [imageFile, setImageFile] = useState<File | null>(null)
@@ -247,46 +247,71 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         </section>
 
         <section className="dialog-section">
-          <h3>Analysis underlines</h3>
-          <div className="field">
-            <label className="field-label" htmlFor="underline-width">
-              Line thickness <span className="field-value">{underlineWidth}px</span>
-            </label>
-            <input
-              id="underline-width"
-              type="range"
-              className="range"
-              min={UNDERLINE.min}
-              max={UNDERLINE.max}
-              step={UNDERLINE.step}
-              value={underlineWidth}
-              onChange={(e) => set({ underlineWidth: Number(e.target.value) })}
-            />
-          </div>
-          <div className="underline-preview" aria-hidden="true">
-            <div>
-              <span className="preview-caption">At rest</span>
-              <PreviewLine colored={false} />
+          <h3>Writing feedback</h3>
+          <label className="toggle">
+            <input type="checkbox" checked={showSyllables} onChange={e => set({ showSyllables: e.target.checked })} />
+            Show syllable counts
+          </label>
+          <label className="toggle">
+            <input type="checkbox" checked={showUnderlines} onChange={e => set({ showUnderlines: e.target.checked })} />
+            Show analysis underlines
+          </label>
+          {showUnderlines && <>
+            <div className="field">
+              <label className="field-label" htmlFor="underline-width">
+                Line thickness <span className="field-value">{underlineWidth}px</span>
+              </label>
+              <input
+                id="underline-width"
+                type="range"
+                className="range"
+                min={UNDERLINE.min}
+                max={UNDERLINE.max}
+                step={UNDERLINE.step}
+                value={underlineWidth}
+                onChange={(e) => set({ underlineWidth: Number(e.target.value) })}
+              />
             </div>
-            <div>
-              <span className="preview-caption">On hover</span>
-              <PreviewLine colored />
+            <div className="underline-preview" aria-hidden="true">
+              <div>
+                <span className="preview-caption">At rest</span>
+                <PreviewLine colored={false} />
+              </div>
+              <div>
+                <span className="preview-caption">On hover</span>
+                <PreviewLine colored />
+              </div>
             </div>
-          </div>
 
-          <p className="tool-hint">
-            Weaker matches have stronger underline contrast; good matches fade into the background.
-          </p>
-          <div className="field">
-            <span className="field-label">Underline shows</span>
-            <div className="segmented">
-              {LENSES.map(([value, label]) => (
-                <button key={value} className={lens === value ? 'on' : ''} onClick={() => set({ lens: value })}>
-                  {label}
-                </button>
-              ))}
+            <div className="legend">
+              <span>
+                <i className="swatch rest" /> Stronger underline contrast = weaker fit
+              </span>
+              <span>
+                <i className="swatch good" /> Fits
+              </span>
+              <span>
+                <i className="swatch fair" /> Close
+              </span>
+              <span>
+                <i className="swatch poor" /> Breaks structure
+              </span>
+              <span>
+                <i className="swatch dotted" /> Not in dictionary (estimated)
+              </span>
             </div>
-          </div>
+
+            <div className="field">
+              <span className="field-label">Underline shows</span>
+              <div className="segmented">
+                {LENSES.map(([value, label]) => (
+                  <button key={value} className={lens === value ? 'on' : ''} onClick={() => set({ lens: value })}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </>}
           <label className="toggle">
             <input type="checkbox" checked={showRhymes} onChange={(e) => set({ showRhymes: e.target.checked })} />
             Show rhyme markers at the end of each line
@@ -298,7 +323,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           <button
             className="text-btn"
             onClick={() =>
-              set({ theme: 'system', underlineWidth: UNDERLINE.default, lens: 'auto', showRhymes: true })
+              set({ theme: 'system', underlineWidth: UNDERLINE.default, lens: 'auto', showRhymes: true, showUnderlines: true, showSyllables: true })
             }
           >
             Reset to defaults

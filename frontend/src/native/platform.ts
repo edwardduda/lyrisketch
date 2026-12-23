@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import type { RhymeMode, RhymeSuggestion } from '../api/types'
 
 export const isIOS = Capacitor.getPlatform() === 'ios'
 export const apiOrigin = isIOS ? (import.meta.env.VITE_IOS_API_ORIGIN || 'https://lyrisketch.com').replace(/\/$/, '') : ''
@@ -11,6 +12,12 @@ const bridge = registerPlugin<{
   set(options: StoreOptions & { value: string }): Promise<void>
   remove(options: StoreOptions): Promise<void>
 }>('WorkspaceBridge')
+
+/** On-device rhyme model (frontend/ios/App/App/RhymeBridge.swift). */
+export const rhymeBridge = registerPlugin<{
+  find(options: { word: string; mode: RhymeMode; k: number }): Promise<{ results: RhymeSuggestion[] }>
+  warmUp(): Promise<void>
+}>('RhymeBridge')
 
 export const storage = (secure = false) => ({
   getItem: async (key: string) => (await bridge.get({ key, secure })).value,

@@ -50,23 +50,23 @@ test('underline bands and rhyme chips follow the data', () => {
   const { container } = render(<LyricSheet reducedMotion />)
   const first = container.querySelector('.sheet-line[data-line="0"]')!
   expect([...first.querySelectorAll('.sheet-band')].map(b => b.className.replace('sheet-band ', ''))).toEqual(
-    ['is-good', 'is-good', 'is-poor', 'is-good', 'is-fair', 'is-poor'],
+    ['is-good', 'is-poor', 'is-poor', 'is-good', 'is-good'],
   )
   expect([...container.querySelectorAll('.sheet-chip')].map(c => c.textContent)).toEqual(['A', 'A', 'B', 'B', 'A', 'A', 'B', 'B'])
   expect(container.querySelectorAll('.inspector-pane')).toHaveLength(VERSE.lines.length)
-  expect(container.querySelector('.inspector-pane')?.textContent).toContain('syllables (7–8)')
+  expect(container.querySelector('.inspector-pane.is-last')?.textContent).toContain('syllables (7–8)')
 })
 
 test('the compare panel and status come from the rewrite data', () => {
   const { container } = render(<LyricSheet reducedMotion />)
-  expect(screen.getByText('Compared 4 lines, average fit 87%.')).toBeTruthy()
+  expect(screen.getByText('Compared 4 lines, average fit 96%.')).toBeTruthy()
   const panel = container.querySelector('.sheet-compare')!
-  expect(panel.textContent).toContain("Looking for something I can't explain")
-  expect(panel.textContent).toContain('Chasing something incomplete')
+  expect(panel.textContent).toContain('I type and erase your number')
+  expect(panel.textContent).toContain('I almost dial your number')
   expect([...panel.querySelectorAll('.sheet-meter-fill')].map(f => f.className)).toEqual(
-    ['sheet-meter-fill is-fair', 'sheet-meter-fill is-poor', 'sheet-meter-fill is-fair', 'sheet-meter-fill is-good', 'sheet-meter-fill is-poor'],
+    ['sheet-meter-fill is-good', 'sheet-meter-fill is-good', 'sheet-meter-fill is-fair', 'sheet-meter-fill is-good', 'sheet-meter-fill is-fair'],
   )
-  expect(container.querySelector('.sheet-line.is-focus')?.textContent).toContain('explain')
+  expect(container.querySelector('.sheet-line.is-focus')?.textContent).toContain('erase')
 })
 
 test('without a rewrite there is no draft strip or compare panel', () => {
@@ -96,4 +96,38 @@ test('reduced motion renders the finished sheet with no timeline or controls', (
   expect(onTimeline).not.toHaveBeenCalledWith(expect.anything())
   expect(container.querySelector('button')).toBeNull()
   container.querySelectorAll<HTMLElement>('.sheet-char').forEach(c => expect(c.style.opacity).toBe(''))
+})
+
+test('the homepage shows rhymes, critique and scansion in sequence on every loop', () => {
+  vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} })
+  const onTimeline = vi.fn<(tl: ReturnType<typeof buildHeroTimeline> | null) => void>()
+  const { container } = render(<LyricSheet reducedMotion={false} onTimeline={onTimeline} />)
+  const tl = onTimeline.mock.calls.at(-1)![0]!
+  const panels = [...container.querySelectorAll<HTMLElement>('.sheet-panel')]
+  for (let loop = 0; loop < 2; loop++) {
+    tl.seek('analyze')
+    for (const [layer, name] of [['rhymes', 'Rhyme model'], ['critique', 'Critique'], ['inspect', 'Scansion analysis']] as const) {
+      tl.seek(tl.labels[layer] + 1.5)
+      const endings = container.querySelectorAll<HTMLElement>('.is-scaffold .sheet-end-tint')
+      for (const end of endings) expect(end.style.opacity).toBe(layer === 'rhymes' ? '1' : '0')
+      const visible = panels.filter(panel => panel.style.opacity === '1')
+      expect(visible).toHaveLength(1)
+      expect(visible[0].textContent).toContain(name)
+    }
+    tl.seek('hold')
+  }
+})
+
+test('leaves time to read each result and shows slant matches from the verse', () => {
+  const { container } = render(<LyricSheet reducedMotion />)
+  const pairs = [...container.querySelectorAll('.sheet-rhyme-pair')]
+  expect(pairs.map(pair => pair.textContent)).toEqual(['Awindow↔limbo', 'Bthunder↔number'])
+  const endings = [...container.querySelectorAll('.is-scaffold .sheet-line[data-line] .sheet-seg:last-child')]
+  expect(endings.map(end => end.textContent)).toEqual(['windowA', 'limboA', 'thunderB', 'numberB'])
+  expect(container.querySelectorAll('.is-scaffold .sheet-end-tint')).toHaveLength(4)
+  expect(VERSE.lines.map(line => line.rhyme?.type)).toEqual([null, 'slant', null, 'slant'])
+  expect(TIMING.rhymes.end - TIMING.rhymes.start).toBeGreaterThanOrEqual(8)
+  expect(TIMING.critique.end - TIMING.critique.start).toBeGreaterThanOrEqual(9)
+  expect((TIMING.inspect.end - TIMING.inspect.start) / VERSE.lines.length).toBeGreaterThanOrEqual(4)
+  expect(TIMING.hold.end - TIMING.pair.start).toBeGreaterThanOrEqual(10)
 })

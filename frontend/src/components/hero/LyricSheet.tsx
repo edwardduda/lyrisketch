@@ -1,11 +1,17 @@
 import { gsap } from 'gsap'
-import { Anchor, GitCompareArrows, Pause, Play, RotateCcw, ScanText, SlidersHorizontal } from 'lucide-react'
+import { Anchor, AudioLines, GitCompareArrows, MessageSquareText, Pause, Play, RotateCcw, ScanText, SlidersHorizontal } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { band, gray, groupHue, RHYME_LABELS } from '../../lib/format'
 import { ScansionLoader } from '../ScansionLoader'
 import { buildHeroTimeline, TIMING, type Geometry, type Timing } from './timeline'
 import { REWRITE, VERSE, type Rewrite, type RewriteLine, type Verse } from './verse'
+
+// Use the same line endings and group labels as the verse above the results.
+const SLANT_RHYMES = ['A', 'B'].map(group => ({
+  group,
+  words: VERSE.lines.filter(line => line.rhyme?.group === group).map(line => line.text.split(' ').at(-1)),
+}))
 
 type Props = {
   /** Draft 1, the scaffold. */
@@ -70,6 +76,9 @@ function Line({ line, index, typed, lit, focus }: { line: Pick<RewriteLine, 'tex
         const last = wi === words.length - 1
         return (
           <span key={wi} className="sheet-seg" style={{ '--seg-rest': gray(fit) } as CSSProperties}>
+            {last && line.rhyme && (
+              <span className="sheet-end-tint" style={{ '--hue': groupHue(line.rhyme.group) } as CSSProperties} aria-hidden="true" />
+            )}
             <Text text={word} first={wi === 0 ? 'line' : 'word'} typed={typed} />
             {!last && ' '}
             <span className="sheet-rest" aria-hidden="true" />
@@ -86,7 +95,7 @@ function Line({ line, index, typed, lit, focus }: { line: Pick<RewriteLine, 'tex
   )
 }
 
-/** A scope button as in the Analyze and Compare tools; the loader stands in for the label while it runs. */
+/** Automatic feedback status; the loader stands in for the label while it runs. */
 function Action({ icon, label, loader }: { icon: ReactNode; label: string; loader: ReactNode }) {
   return (
     <span className="sheet-action">
@@ -193,7 +202,9 @@ export const LyricSheet = memo(function LyricSheet({ verse = VERSE, rewrite = RE
   return (
     <figure ref={rootRef} className={`lyric-sheet${isStatic ? ' is-static' : ''}${rewrite ? ' has-rewrite' : ''}`}>
       <figcaption className="sheet-sr">
-        Example lyric with its analysis: meter fit underlines on each word, rhyme letters, and the line inspector
+        Example lyric with its analysis. Rhyme letters mark matching sounds.
+        {verse === VERSE && <> Slant rhymes include {SLANT_RHYMES.map(({ words }) => words.join(' and ')).join(', ')}. A critique suggests making the final line more concrete.</>}
+        {' '}Scansion shows stress patterns and meter fit
         {rewrite ? ', then a second draft compared line by line to the first.' : '.'}
       </figcaption>
       <div className="sheet-card">
@@ -208,8 +219,8 @@ export const LyricSheet = memo(function LyricSheet({ verse = VERSE, rewrite = RE
         >
           <div className="sheet-bar" aria-hidden="true">
             <span className="sheet-actions">
-              <Action icon={<ScanText size={14} />} label="Analyze" loader={loader ?? <ScansionLoader size="sm" feet={2} label="Working" />} />
-              {rewrite && <Action icon={<GitCompareArrows size={14} />} label="Compare" loader={loader ?? <ScansionLoader size="sm" feet={2} meter="trochaic" label="Working" />} />}
+              <Action icon={<ScanText size={14} />} label="Live feedback" loader={loader ?? <ScansionLoader size="sm" feet={2} label="Working" />} />
+              {rewrite && <Action icon={<GitCompareArrows size={14} />} label="Scaffold fit" loader={loader ?? <ScansionLoader size="sm" feet={2} meter="trochaic" label="Working" />} />}
             </span>
           </div>
           <div className="sheet-statuses" aria-hidden="true">
@@ -255,8 +266,25 @@ export const LyricSheet = memo(function LyricSheet({ verse = VERSE, rewrite = RE
         )}
       </div>
       <div className="sheet-panels" aria-hidden="true">
+        {verse === VERSE && <>
+          <aside className="sheet-panel sheet-rhymes">
+            <div className="ins-head"><AudioLines size={16} />Rhyme model</div>
+            <div className="ins-loc"><strong>Slant rhymes at the ends of lines</strong></div>
+            {SLANT_RHYMES.map(({ group, words }) => (
+              <div className="sheet-rhyme-pair" key={group}>
+                <span className="ins-letter" style={{ '--hue': groupHue(group) } as CSSProperties}>{group}</span>
+                <strong>{words[0]}</strong><span>↔</span><strong>{words[1]}</strong>
+              </div>
+            ))}
+          </aside>
+          <aside className="sheet-panel sheet-critique">
+            <div className="ins-head"><MessageSquareText size={16} />Critique · line 4</div>
+            <p className="ins-text">“{verse.lines[3].text}”</p>
+            “Almost” leaves us hanging. Show the hesitation by letting us see what your thumb does on the screen.
+          </aside>
+        </>}
         <aside className="sheet-panel sheet-inspector">
-          <div className="ins-head"><SlidersHorizontal size={16} />Line inspector</div>
+          <div className="ins-head"><SlidersHorizontal size={16} />Scansion analysis</div>
           <div className="ins-panes">
             {verse.lines.map((line, li) => {
               const [lo, hi] = line.range
@@ -293,7 +321,7 @@ export const LyricSheet = memo(function LyricSheet({ verse = VERSE, rewrite = RE
         </aside>
         {focus && pair && (
           <aside className="sheet-panel sheet-compare">
-            <div className="ins-head"><GitCompareArrows size={16} />Compare to scaffold</div>
+            <div className="ins-head"><GitCompareArrows size={16} />Scaffold comparison</div>
             <div className="ins-loc">
               <strong>{verse.section} · line {focus.line + 1}</strong>
               <span>{focus.line + 1} of {count} lyric lines</span>

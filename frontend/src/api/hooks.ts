@@ -1,4 +1,5 @@
-import { useQuery } from '@tanstack/react-query'
+import { skipToken, useQuery } from '@tanstack/react-query'
+import type { DraftAnalysis } from './types'
 import { api } from './client'
 
 export const keys = {
@@ -6,6 +7,7 @@ export const keys = {
   songs: (projectId: number | null, q: string) => ['songs', projectId, q] as const,
   song: (id: number) => ['song', id] as const,
   draft: (id: number) => ['draft', id] as const,
+  overrides: (id: number) => ['overrides', id] as const,
   analysis: (id: number) => ['analysis', id] as const,
   revisions: (id: number) => ['revisions', id] as const,
 }
@@ -30,10 +32,23 @@ export const useDraft = (id: number | null) =>
     staleTime: Infinity, // the editor owns live text; refetch only on explicit invalidation
   })
 
+// Only the active editor publishes results. Invalidating a query cannot trigger a server read.
+type Preview = DraftAnalysis & { reference?: DraftAnalysis | null }
 export const useAnalysis = (id: number | null) =>
-  useQuery({
+  useQuery<Preview | null, Error, Preview | undefined>({
     queryKey: keys.analysis(id ?? -1),
-    queryFn: () => api.analysis(id!),
+    queryFn: skipToken,
+    select: data => data ?? undefined,
+    structuralSharing: false,
+    enabled: false,
+    gcTime: 0,
+  })
+
+export const useOverrides = (id: number | null) =>
+  useQuery({
+    queryKey: keys.overrides(id ?? -1),
+    queryFn: () => api.overrides(id!),
+    staleTime: Infinity,
     enabled: id != null,
   })
 

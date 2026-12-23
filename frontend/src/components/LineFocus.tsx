@@ -1,11 +1,12 @@
 import { ChevronLeft, ChevronRight, Pin, PinOff } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { useAnalysis, useDraft, useSong } from '../api/hooks'
+import { useDraft, useSong } from '../api/hooks'
 import type { AnalyzedLine, Draft, DraftAnalysis } from '../api/types'
 import { currentLine, lyricPositions, matchLines } from '../lib/lyrics'
 import { QueryNotice } from './QueryNotice'
 import { ScansionLoader } from './ScansionLoader'
 import { editorBridge, useUI } from '../store'
+import { isTouch } from '../lib/phone'
 
 function syllables(line: AnalyzedLine | undefined) {
   if (!line?.profile) return '—'
@@ -13,12 +14,11 @@ function syllables(line: AnalyzedLine | undefined) {
   return lo === hi ? String(lo) : `${lo}–${hi}`
 }
 
-/** Shared line navigation; scaffold data and paired metrics belong only to Compare. */
-export function LineFocus({ draft, analysis, compare = false, before, children }: {
+/** Inspect follows the selected line and pairs it with its reference when available. */
+export function LineFocus({ draft, analysis, compare = false, children }: {
   draft: Draft
-  analysis: DraftAnalysis | undefined
+  analysis: (DraftAnalysis & { reference?: DraftAnalysis | null }) | undefined
   compare?: boolean
-  before?: (line: AnalyzedLine) => ReactNode
   children: (line: AnalyzedLine, status: string) => ReactNode
 }) {
   const { inspectedLine, inspectorPinned, previewRevision, set } = useUI()
@@ -26,8 +26,7 @@ export function LineFocus({ draft, analysis, compare = false, before, children }
   const song = songQuery.data
   const scaffoldId = !draft.is_scaffold ? song?.drafts.find(d => d.is_scaffold)?.id ?? null : null
   const scaffoldQuery = useDraft(scaffoldId)
-  const scaffoldAnalysis = useAnalysis(scaffoldId)
-  const text = editorBridge.getText() ?? draft.content
+  const text = editorBridge.getText(draft.id) ?? draft.content
   const entries = lyricPositions(text)
   const after = entries.findIndex(e => e.position.line_number >= (inspectedLine ?? 0))
   const index = after < 0 ? entries.length - 1 : after
@@ -41,7 +40,7 @@ export function LineFocus({ draft, analysis, compare = false, before, children }
   const referenceEntry = scaffoldQuery.data && lyricPositions(scaffoldQuery.data.content)
     .find(e => e.position.align_key === entry.position.align_key)
   const reference = referenceEntry && currentLine(referenceEntry,
-    matchLines(scaffoldQuery.data!.content.split('\n'), scaffoldAnalysis.data))
+    matchLines(scaffoldQuery.data!.content.split('\n'), analysis?.reference))
   // A saved score is only valid for this current pair of texts and section positions.
   if (!reference || line.comparison?.reference_text !== reference.text) line.comparison = null
   const status = matches[entry.position.line_number]?.status ?? 'none'
@@ -59,7 +58,6 @@ export function LineFocus({ draft, analysis, compare = false, before, children }
   ]
 
   return <>
-    {before?.(line)}
     <div className="line-navigation">
       <div className="line-location">
         <strong>{entry.position.section} · line {entry.position.line_index + 1}</strong>
@@ -76,10 +74,9 @@ export function LineFocus({ draft, analysis, compare = false, before, children }
     </div>
     <p className="focus-hint">{inspectorPinned
       ? `Pinned. Use the arrows to ${compare ? 'compare' : 'inspect'} another line.`
-      : `Follows your cursor or hover. Pin to keep this ${compare ? 'pair' : 'line'} in view.`}</p>
-    {compare && <>
-      <QueryNotice query={songQuery} label="scaffold selection" />
-      <QueryNotice query={scaffoldAnalysis} label="scaffold analysis" enabled={scaffoldId != null} />
+      : isTouch() ? `Follows the line you tap; tap it again to edit. Pin to keep this ${compare ? 'pair' : 'line'} in view.` : `Follows your cursor or hover. Pin to keep this ${compare ? 'pair' : 'line'} in view.`}</p>
+    {compare && <QueryNotice query={songQuery} label="scaffold selection" />}
+    {paired && <>
       <div className="line-pair">
         <table className={`line-pair-table${paired ? '' : ' single'}`} aria-label="Draft and scaffold line comparison">
           <thead><tr>
@@ -96,10 +93,8 @@ export function LineFocus({ draft, analysis, compare = false, before, children }
         </table>
       </div>
       {scaffoldQuery.isError && <p className="tool-error">Scaffold unavailable. <button className="text-btn" onClick={() => scaffoldQuery.refetch()}>Retry</button></p>}
-      {!draft.is_scaffold && song && scaffoldId == null && <p className="tool-hint">Choose a scaffold from the draft menu to compare matching lines.</p>}
       {paired && reference && <p className="focus-hint">Matched by section name, occurrence and lyric position.</p>}
     </>}
-    {compare && (!song || (scaffoldId != null && (!scaffoldQuery.data || !scaffoldAnalysis.data)))
-      ? null : children(line, status)}
+    {children(line, status)}
   </>
 }

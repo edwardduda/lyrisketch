@@ -15,6 +15,7 @@ import { editorBridge, resetWorkspace, useUI } from '../store'
 import { AuthContext } from './AuthContext'
 import type { Account } from './AuthContext'
 import { AuthScreen } from './AuthScreen'
+import { AuthBackground } from './AuthBackground'
 import { authMessage } from './messages'
 import { SESSION_EXPIRED_EVENT, setApiSession, sessionEpoch } from './session'
 
@@ -38,7 +39,7 @@ function Workspace({ account, client }: { account: Account; client: SupabaseClie
   const [sync, setSync] = useState<SyncStatus>({ pending: 0, message: '', conflict: false })
   const [native] = useState(() => isIOS ? new NativeWorkspace(account.id, networkRequest, (status, refresh) => {
     setSync(status)
-    if (refresh) void cache.invalidateQueries({ predicate: query => ['projects', 'songs', 'song', 'draft', 'revisions', 'analysis'].includes(String(query.queryKey[0])) })
+    if (refresh) void cache.invalidateQueries({ predicate: query => ['projects', 'songs', 'song', 'draft', 'revisions', 'overrides', 'analysis'].includes(String(query.queryKey[0])) })
   }) : null)
   useEffect(() => {
     native?.start()
@@ -294,8 +295,8 @@ export default function Auth() {
     setMessage(updated ? 'Password updated. Sign in with your new password.' : 'Sign in to continue.')
   }
 
-  if (error) return <main className="auth-loading"><div><h1>Unable to open your workspace</h1><p role="alert">{error}</p><button className="primary-btn" onClick={() => { setError(''); setInitialized(false); setAccount(null); setClient(null); setAttempt(value => value + 1) }}>Try again</button></div></main>
-  if (!initialized || !client || (session && !recovery && !account)) return <main className="auth-loading"><div><ScansionLoader size="lg" label="Opening LyriSketch" /><p className="auth-loading-caption" aria-hidden="true">Opening LyriSketch…</p></div></main>
+  if (error) return <AuthBackground className="auth-loading"><div><h1>Unable to open your workspace</h1><p role="alert">{error}</p><button className="primary-btn" onClick={() => { setError(''); setInitialized(false); setAccount(null); setClient(null); setAttempt(value => value + 1) }}>Try again</button></div></AuthBackground>
+  if (!initialized || !client || (session && !recovery && !account)) return <AuthBackground className="auth-loading"><div><ScansionLoader size="lg" label="Opening LyriSketch" /><p className="auth-loading-caption" aria-hidden="true">Opening LyriSketch…</p></div></AuthBackground>
   if ((!session && !(isIOS && account)) || recovery) return <AuthScreen key={`${recovery}:${message}`} client={client} recovery={recovery} initialMessage={message} onRecoveryDone={finishRecovery} />
   return <Workspace key={`${account!.id}:${sessionEpoch()}`} account={account!} client={client} />
 }

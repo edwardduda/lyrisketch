@@ -18,6 +18,12 @@
 		9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B6822FE993A50072D4E8 /* SceneDelegate.swift */; };
 		A10000000000000000000002 = {isa = PBXBuildFile; fileRef = A10000000000000000000001; };
 		A10000000000000000000004 = {isa = PBXBuildFile; fileRef = A10000000000000000000003; };
+		A10000000000000000000012 /* RhymeEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000011 /* RhymeEngine.swift */; };
+		A10000000000000000000014 /* RhymeBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000013 /* RhymeBridge.swift */; };
+		A10000000000000000000016 /* RhymeEncoder.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000015 /* RhymeEncoder.mlpackage */; };
+		A10000000000000000000018 /* rhyme-index.json in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000017 /* rhyme-index.json */; };
+		A1000000000000000000001A /* rhyme-vectors.bin in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000019 /* rhyme-vectors.bin */; };
+		A1000000000000000000001C /* rhyme-golden.json in Resources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000001B /* rhyme-golden.json */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -34,6 +40,12 @@
 		958DCC722DB07C7200EA8C5F /* debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = debug.xcconfig; path = ../debug.xcconfig; sourceTree = SOURCE_ROOT; };
 		A10000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceBridge.swift; sourceTree = "<group>"; };
 		A10000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		A10000000000000000000011 /* RhymeEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RhymeEngine.swift; sourceTree = "<group>"; };
+		A10000000000000000000013 /* RhymeBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RhymeBridge.swift; sourceTree = "<group>"; };
+		A10000000000000000000015 /* RhymeEncoder.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = RhymeEncoder.mlpackage; sourceTree = "<group>"; };
+		A10000000000000000000017 /* rhyme-index.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "rhyme-index.json"; sourceTree = "<group>"; };
+		A10000000000000000000019 /* rhyme-vectors.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = "rhyme-vectors.bin"; sourceTree = "<group>"; };
+		A1000000000000000000001B /* rhyme-golden.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "rhyme-golden.json"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -71,6 +83,9 @@
 				9582B6822FE993A50072D4E8 /* SceneDelegate.swift */,
 				A10000000000000000000001,
 				A10000000000000000000003,
+				A10000000000000000000011 /* RhymeEngine.swift */,
+				A10000000000000000000013 /* RhymeBridge.swift */,
+				A1000000000000000000001D /* Rhymes */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
@@ -81,6 +96,17 @@
 				50B271D01FEDC1A000F3C39B /* public */,
 			);
 			path = App;
+			sourceTree = "<group>";
+		};
+		A1000000000000000000001D /* Rhymes */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000015 /* RhymeEncoder.mlpackage */,
+				A10000000000000000000017 /* rhyme-index.json */,
+				A10000000000000000000019 /* rhyme-vectors.bin */,
+				A1000000000000000000001B /* rhyme-golden.json */,
+			);
+			path = Rhymes;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -150,6 +176,9 @@
 			files = (
 				504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */,
 				A10000000000000000000004,
+				A10000000000000000000018 /* rhyme-index.json in Resources */,
+				A1000000000000000000001A /* rhyme-vectors.bin in Resources */,
+				A1000000000000000000001C /* rhyme-golden.json in Resources */,
 				50B271D11FEDC1A000F3C39B /* public in Resources */,
 				504EC30F1FED79650016851F /* Assets.xcassets in Resources */,
 				50379B232058CBB4000EE86E /* capacitor.config.json in Resources */,
@@ -167,6 +196,9 @@
 			files = (
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				A10000000000000000000002,
+				A10000000000000000000012 /* RhymeEngine.swift in Sources */,
+				A10000000000000000000014 /* RhymeBridge.swift in Sources */,
+				A10000000000000000000016 /* RhymeEncoder.mlpackage in Sources */,
 				9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

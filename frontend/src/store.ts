@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 import type { Revision, RhymeType } from './api/types'
 
+export type ToolId = 'critique' | 'rhyme' | 'inspector'
+
 export type SaveStatus = 'saved' | 'saving' | 'dirty' | 'error'
 
 export interface RhymeEditTarget {
@@ -17,7 +19,12 @@ interface UIState {
   draftId: number | null
   songHistory: number[]
   sidebarOpen: boolean
+  analysisIssue: import('./lib/liveAnalysis').AnalysisIssue | null
   toolsOpen: boolean
+  /** Phone tools sheet height: half keeps the lyrics in view, full is for reading results. */
+  toolsSheet: 'half' | 'full'
+  /** Tool shown in the tools panel. On touch, Critique makes the lyrics read-only. */
+  activeTool: ToolId
   /** Line shown in the inspector: hovered lyric or cursor line, unless pinned. */
   inspectedLine: number | null
   inspectorPinned: boolean
@@ -41,7 +48,10 @@ export const useUI = create<UIState>((set, get) => ({
   draftId: null,
   songHistory: [],
   sidebarOpen: true,
-  toolsOpen: true,
+  analysisIssue: null,
+  toolsOpen: false,
+  toolsSheet: 'half',
+  activeTool: 'inspector',
   inspectedLine: null,
   inspectorPinned: false,
   selectedLines: [], critiqueSelection: null,
@@ -79,13 +89,14 @@ export const useUI = create<UIState>((set, get) => ({
 
 /** Lets toolbar/tools read and flush the live editor text without prop drilling. */
 export const editorBridge = {
-  getText: (): string | null => null,
+  getText: (_draftId?: number): string | null => null,
   flush: async (): Promise<void> => {},
   selectLine: (_line: number): void => {},
 }
 
 export function resetWorkspace() {
   useUI.setState({
+    toolsOpen: false, activeTool: 'inspector', analysisIssue: null,
     projectId: null, songId: null, draftId: null, songHistory: [],
     inspectedLine: null, inspectorPinned: false, selectedLines: [], critiqueSelection: null, previewRevision: null,
     saveStatus: 'saved', savedAt: null, rhymeEdit: null,

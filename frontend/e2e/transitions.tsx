@@ -19,6 +19,7 @@ for (const key of Object.keys(api) as (keyof typeof api)[]) {
   Object.assign(api, { [key]: async () => { throw new Error(`The local transition fixture does not implement ${key}.`) } })
 }
 Object.assign(api, {
+  overrides: () => wait([]),
   health: async () => ({ ok: true }),
   projects: () => wait(projects),
   songs: ({ q }: { q?: string }) => wait(songs.filter(s => !q || s.title.toLowerCase().includes(q.toLowerCase()))),

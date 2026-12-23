@@ -9,14 +9,22 @@ import { api } from '../api/client'
 import { currentUserId, sessionEpoch } from '../auth/session'
 import { keys, useAnalysis } from '../api/hooks'
 import type { Draft } from '../api/types'
-import { useAnalysisActions } from '../lib/useAnalysisActions'
+import { scheduleWebRhymes } from '../lib/rhymeClient'
+import { useLiveAnalysis } from '../lib/useLiveAnalysis'
 import { useSettings } from '../settings'
 import { editorBridge, openRhymeEditor, useUI } from '../store'
 import { AnalysisDecorations, analysisKey, paragraphTexts } from './analysisPlugin'
 
 import { isIOS } from '../native/platform'
+import { isPhone, isTouch, PHONE_QUERY } from '../lib/phone'
 
 const SAVE_DELAY = 700
+
+/** On touch, Critique only selects lyrics: the editor is read-only so no keyboard or text drag starts. */
+const lyricsLocked = () => {
+  const { toolsOpen, activeTool } = useUI.getState()
+  return toolsOpen && activeTool === 'critique' && isTouch()
+}
 
 function textToDoc(text: string) {
   return {
@@ -36,10 +44,11 @@ export const LyricEditor = memo(function LyricEditor({ draft }: { draft: Draft }
   const qc = useQueryClient()
   const set = useUI((s) => s.set)
   const lens = useSettings((s) => s.lens)
+  const showSyllables = useSettings(s => s.showSyllables)
+  const showUnderlines = useSettings(s => s.showUnderlines)
   const showRhymes = useSettings((s) => s.showRhymes)
   const { data: analysis } = useAnalysis(draft.id)
-  const { run } = useAnalysisActions()
-  const runRef = useRef(run)
+  const preview = useLiveAnalysis(draft)
   const timer = useRef<number | undefined>(undefined)
   const localBase = useRef(draft.content)
   const pending = useRef<string | null>(null)
@@ -84,7 +93,6 @@ export const LyricEditor = memo(function LyricEditor({ draft }: { draft: Draft }
   }
   const saveRef = useRef(save)
   useLayoutEffect(() => {
-    runRef.current = run
     saveRef.current = save
   })
 
@@ -95,14 +103,24 @@ export const LyricEditor = memo(function LyricEditor({ draft }: { draft: Draft }
         Paragraph,
         Text,
         History,
-        AnalysisDecorations.configure({ onAnalyze: () => runRef.current('analyze', 'selection') }),
+        AnalysisDecorations.configure({ onAnalyze: () => set({
+          toolsOpen: true, activeTool: 'inspector', inspectorPinned: false,
+          inspectedLine: useUI.getState().selectedLines[0] ?? 0,
+        }) }),
       ],
       content: textToDoc(draft.content),
-      editorProps: { attributes: { class: 'lyric-doc', spellcheck: 'false' } },
+      editable: !lyricsLocked(),
+      editorProps: {
+        attributes: { class: 'lyric-doc', spellcheck: 'false' },
+        // Read-only (Critique on touch): a long-press on selected text extends the selection
+        // instead of starting a text drag.
+        handleDOMEvents: { dragstart: (view, e) => { if (view.editable) return false; e.preventDefault(); return true } },
+      },
       onUpdate: ({ editor }) => {
         const selection = editor.state.selection
         if (selection) set({ critiqueSelection: selection.empty ? null : { draftId: draft.id, text: editor.state.doc.textBetween(selection.from, selection.to, '\n') } })
         pending.current = paragraphTexts(editor.state.doc).join('\n')
+        preview(pending.current)
         set({ saveStatus: 'dirty' })
         if (isIOS) { void saveRef.current(); return }
         window.clearTimeout(timer.current)
@@ -124,10 +142,15 @@ export const LyricEditor = memo(function LyricEditor({ draft }: { draft: Draft }
   )
 
   useEffect(() => {
+    if (!isIOS && editor && !editor.isDestroyed) return scheduleWebRhymes()
+  }, [editor])
+
+  useEffect(() => {
     if (!isIOS || !editor || editor.isDestroyed || inFlight.current || pending.current != null || localBase.current === draft.content) return
     localBase.current = draft.content
+    preview(draft.content, 0)
     editor.commands.setContent(textToDoc(draft.content), { emitUpdate: false })
-  }, [editor, draft.content])
+  }, [editor, draft.content, preview])
 
   // Initialize status before paint, and flush on draft switch / unmount.
   useLayoutEffect(() => {
@@ -140,7 +163,7 @@ export const LyricEditor = memo(function LyricEditor({ draft }: { draft: Draft }
 
   useEffect(() => {
     if (!editor) return
-    editorBridge.getText = () => paragraphTexts(editor.state.doc).join('\n')
+    editorBridge.getText = target => target == null || target === draft.id ? paragraphTexts(editor.state.doc).join('\n') : null
     editorBridge.selectLine = (line) => {
       let index = 0
       editor.state.doc.forEach((_node, offset) => {
@@ -166,10 +189,10 @@ export const LyricEditor = memo(function LyricEditor({ draft }: { draft: Draft }
   useEffect(() => {
     if (!editor || editor.isDestroyed) return
     editor.view.dispatch(
-      editor.state.tr.setMeta(analysisKey, { analysis: analysis ?? null, lens, showRhymes,
+      editor.state.tr.setMeta(analysisKey, { analysis: analysis ?? null, lens, showRhymes, showSyllables, showUnderlines,
         inspectedLine: useUI.getState().toolsOpen ? useUI.getState().inspectedLine : null }),
     )
-  }, [editor, analysis, lens, showRhymes])
+  }, [editor, analysis, lens, showRhymes, showSyllables, showUnderlines])
 
   // Decorations mark the inspected line without re-rendering TipTap or disturbing selection.
   useEffect(() => useUI.subscribe((state, prev) => {
@@ -178,6 +201,64 @@ export const LyricEditor = memo(function LyricEditor({ draft }: { draft: Draft }
       inspectedLine: state.toolsOpen ? state.inspectedLine : null,
     }))
   }), [editor])
+
+  const pendingEdit = useRef(false)
+  // With phone tools open, a first tap selects a line (tools follow it) without raising the
+  // keyboard over the sheet; tapping the selected line again closes the tools and starts typing.
+  // With Critique open on touch, the lyrics are read-only: taps and long-presses only select.
+  // ProseMirror ignores attribute changes on its root element.
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || typeof window.matchMedia !== 'function') return
+    const phone = window.matchMedia(PHONE_QUERY)
+    const sync = () => {
+      if (editor.isDestroyed) return
+      const locked = lyricsLocked()
+      if (editor.isEditable === locked) editor.setEditable(!locked, false)
+      const dom = editor.view.dom
+      if (useUI.getState().toolsOpen && phone.matches) {
+        dom.setAttribute('inputmode', 'none')
+        if (dom === document.activeElement) dom.blur()
+      } else dom.removeAttribute('inputmode')
+    }
+    sync()
+    const unsubscribe = useUI.subscribe((state, prev) => {
+      if (state.toolsOpen !== prev.toolsOpen || state.activeTool !== prev.activeTool) sync()
+    })
+    const startEditing = () => {
+      if (!pendingEdit.current) return
+      pendingEdit.current = false
+      set({ toolsOpen: false })
+    }
+    editor.on('focus', startEditing)
+    phone.addEventListener('change', sync)
+    return () => { unsubscribe(); editor.off('focus', startEditing); phone.removeEventListener('change', sync) }
+  }, [editor])
+
+  // Tapping the already selected line starts typing. On pointerdown only the keyboard block is
+  // lifted (no re-render, so iOS keeps the tap and focuses natively); the tools close once the
+  // editor has focus. A selecting tap lets go of focus afterwards (the selection stays), so the
+  // next tap is a fresh focus that raises the keyboard.
+  const onPointerDown = (e: React.PointerEvent) => {
+    const { toolsOpen, selectedLines } = useUI.getState()
+    if (!toolsOpen || lyricsLocked() || !isPhone() || !editor) return
+    const p = (e.target as HTMLElement).closest<HTMLElement>('[data-line]')
+    if (!p || selectedLines.length !== 1 || selectedLines[0] !== Number(p.dataset.line)) return
+    pendingEdit.current = true
+    editor.view.dom.removeAttribute('inputmode')
+  }
+  const afterTap = () => {
+    if (!editor || editor.isDestroyed) return
+    window.setTimeout(() => {
+      if (editor.isDestroyed) return
+      if (!useUI.getState().toolsOpen || lyricsLocked() || !isPhone()) return
+      // An edit tap that got focus: close the tools and keep typing.
+      if (pendingEdit.current && editor.view.dom === document.activeElement) { pendingEdit.current = false; set({ toolsOpen: false }); return }
+      // Not an edit tap (or focus never came): keep the keyboard down and release focus.
+      pendingEdit.current = false
+      editor.view.dom.setAttribute('inputmode', 'none')
+      editor.view.dom.blur()
+    }, 0)
+  }
 
   // Hover colors come from CSS :hover only. Never mutate ProseMirror's DOM here: it reads
   // attribute changes as edits and resets the selection, which broke drag-selecting text.
@@ -207,7 +288,8 @@ export const LyricEditor = memo(function LyricEditor({ draft }: { draft: Draft }
     <div
       className={`editor-wrap lens-${lens}`}
       onMouseMove={onMouseMove}
-      onClick={onChipClick}
+      onPointerDown={onPointerDown}
+      onClick={(e) => { onChipClick(e); afterTap() }}
     >
       <EditorContent editor={editor} />
     </div>

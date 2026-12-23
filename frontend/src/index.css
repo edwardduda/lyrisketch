@@ -523,6 +523,20 @@ select {
   min-height: 1.45em;
 }
 
+.lyric-line[data-syllables] { position: relative; }
+.lyric-line[data-syllables]::before {
+  content: attr(data-syllables);
+  position: absolute;
+  right: calc(100% + 8px);
+  top: .55em;
+  font: 12px/1.45 var(--sans, system-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  pointer-events: none;
+  user-select: none;
+}
+.lyric-line.no-underlines .seg { border-bottom: none; }
+
 .lyric-line.section-header {
   color: var(--muted);
   margin-top: 0.9em;
@@ -655,7 +669,7 @@ select {
 
 .tool-switcher {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
   padding: 0 12px 14px;
   border-bottom: 1px solid var(--border);
@@ -677,7 +691,9 @@ select {
   min-width: 0;
 }
 
-.tool-switcher button:hover { background: var(--tool-hover); color: var(--text); }
+@media (hover: hover) {
+  .tool-switcher button:hover { background: var(--tool-hover); color: var(--text); }
+}
 .tool-switcher button.active {
   color: var(--text);
   background: var(--canvas);
@@ -804,6 +820,111 @@ kbd {
 
 .scope-btn:hover:not(:disabled) {
   border-color: var(--border-strong);
+}
+
+.scope-btn.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 8%, var(--canvas));
+}
+
+/* Rhyme suggestions (RhymeFinder) */
+.rhyme-finder {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.rhyme-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  background: var(--canvas);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+}
+
+.rhyme-search:focus-within {
+  border-color: var(--border-strong);
+}
+
+.rhyme-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+
+.rhyme-finder .tool-hint.small {
+  margin: 0;
+}
+
+.rhyme-results {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rhyme-chip {
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--canvas);
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.rhyme-chip:hover {
+  background: var(--tool-hover);
+}
+
+.rhyme-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Near-rhyme lists mix kinds; quieter chips are further from the query's sound. */
+.rhyme-chip.kind-assonance,
+.rhyme-chip.kind-slant {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.text-btn.rhyme-more {
+  justify-self: start;
+  color: var(--accent);
+  font-weight: 500;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.rhyme-more-count {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.rhyme-copied:empty {
+  display: none;
+}
+
+.tool-subhead {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .scheme-list {
@@ -1206,6 +1327,14 @@ kbd {
   align-items: center;
   gap: 10px;
   min-width: 0;
+}
+
+.draft-option { display: flex; flex: none; align-items: center; }
+.draft-actions { display: flex; align-items: center; }
+.draft-notice {
+  position: fixed; bottom: 100px; left: 50%; transform: translateX(-50%);
+  background: var(--panel); border: 1px solid var(--border); padding: 8px 14px;
+  border-radius: 8px; font-size: 13px; z-index: 20;
 }
 
 .draft-tabs {
@@ -2103,7 +2232,7 @@ button.breadcrumb:hover {
     padding: 0 16px;
   }
   .lyric-doc {
-    padding: 22px 40px 80px 16px;
+    padding: 22px 40px 80px 30px;
     font-size: 17px;
   }
   .draft-strip {
@@ -2332,3 +2461,105 @@ html[data-platform='ios'] .auth-page {
 }
 .native-sync span { margin-right: auto; }
 .native-sync button { text-decoration: underline; }
+
+/* Critique on touch: lyrics are read-only, selectable, and never start a text drag. */
+.lyric-doc[contenteditable="false"] { -webkit-user-select: text; user-select: text; -webkit-user-drag: none; }
+
+/* Phone tools sheet. The lyrics stay in view above it, like the side panel on desktop. */
+.sheet-handle { display: none; }
+.touch-only { display: none; }
+@media (max-width: 600px) {
+  .app { --tools-sheet-h: min(46dvh, calc(var(--app-height, 100dvh) * 0.46)); }
+  .app.sheet-full { --tools-sheet-h: calc(var(--app-height, 100dvh) * 0.86); }
+  .workspace .tools {
+    position: fixed;
+    inset: auto 0 0;
+    top: auto;
+    width: 100%;
+    height: var(--tools-sheet-h);
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    border-radius: 18px 18px 0 0;
+    border-top: 1px solid var(--border);
+    box-shadow: 0 -10px 30px rgb(0 0 0 / 0.14);
+    transition: height 0.22s ease;
+  }
+  .scrim.right { display: none !important; }
+  .sheet-handle {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 26px;
+    flex-shrink: 0;
+    touch-action: none;
+    cursor: grab;
+  }
+  .sheet-handle span {
+    width: 40px;
+    height: 5px;
+    border-radius: 3px;
+    background: var(--border-strong);
+  }
+  .tools .tools-head {
+    position: absolute;
+    top: 0;
+    right: max(4px, env(safe-area-inset-right));
+    padding: 0;
+  }
+  .tools .tools-head { display: flex; align-items: center; gap: 2px; }
+  .tools .tools-head > :not(.close-tools) { display: none; }
+  .tools .tool-switcher {
+    padding: 4px 52px 8px 8px;
+    gap: 2px;
+  }
+  .tools .tool-switcher button {
+    padding: 6px 0;
+    gap: 3px;
+    min-height: 48px;
+  }
+  .tools .tool-head { display: none; }
+  .tools .tool-body { padding-top: 14px; }
+  /* Every line can scroll above the sheet, including the inspector's arrows target. */
+  .app:not(.no-tools) .canvas { padding-bottom: var(--tools-sheet-h); }
+  .app:not(.no-tools) .lyric-line { scroll-margin-bottom: calc(var(--tools-sheet-h) + 24px); }
+  .app:not(.no-tools) .draft-strip { display: none; }
+}
+@media (max-width: 600px) and (prefers-reduced-motion: reduce) {
+  .workspace .tools { transition: none; }
+}
+
+/* Landscape phones: a side sheet beside the lyrics, without a scrim, so lines stay tappable. */
+@media (max-height: 500px) and (pointer: coarse) and (min-width: 601px) {
+  .workspace .tools { width: min(400px, 52%); }
+  .scrim.right { display: none !important; }
+  .app:not(.no-tools) .canvas { padding-right: calc(min(400px, 52%) + 24px); }
+  .app:not(.no-tools) .draft-strip { display: none; }
+}
+
+/* Touch has no hover: the tapped (inspected) line shows its fit colours instead. */
+@media (pointer: coarse) {
+  .lyric-line.analyzed.inspected .seg.band-good { border-bottom-color: var(--good); }
+  .lyric-line.analyzed.inspected .seg.band-fair { border-bottom-color: var(--fair); }
+  .lyric-line.analyzed.inspected .seg.band-poor { border-bottom-color: var(--poor); }
+  .touch-hidden { display: none; }
+  .touch-only { display: inline; }
+}
+
+/* Phone top bar: controls and project on one row, then a large title (like iOS). */
+@media (max-width: 600px) {
+  .topbar {
+    grid-template-columns: auto minmax(0, 1fr) auto auto 44px;
+    grid-template-rows: 44px auto;
+    row-gap: 2px;
+    column-gap: 4px;
+    padding: 6px 12px 6px;
+  }
+  .topbar .back-btn { display: none; }
+  .topbar .title-block { display: contents; }
+  .topbar .sidebar-toggle { grid-column: 1; grid-row: 1; }
+  .topbar .breadcrumb-anchor { grid-column: 2; grid-row: 1; max-width: 100%; min-width: 0; justify-self: start; }
+  .topbar .save-state { grid-column: 3; grid-row: 1; }
+  .topbar .tools-btn { grid-column: 4; grid-row: 1; }
+  .topbar .song-menu { grid-column: 5; grid-row: 1; }
+  .topbar .title-row { grid-column: 1 / -1; grid-row: 2; min-width: 0; padding-left: 4px; }
+  .topbar .song-heading, .topbar .title-input { font-size: 24px; }
+}

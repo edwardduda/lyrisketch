@@ -46,9 +46,11 @@ interface SettingsState {
   theme: ThemeId
   underlineWidth: number
   lens: Lens
+  showSyllables: boolean
+  showUnderlines: boolean
   showRhymes: boolean
   customThemes: CustomTheme[]
-  set: (patch: Partial<Pick<SettingsState, 'theme' | 'underlineWidth' | 'lens' | 'showRhymes'>>) => void
+  set: (patch: Partial<Pick<SettingsState, 'theme' | 'underlineWidth' | 'lens' | 'showRhymes' | 'showSyllables' | 'showUnderlines'>>) => void
   /** Saves a new custom theme and switches to it. */
   addCustomTheme: (theme: Omit<CustomTheme, 'id'>) => void
   renameCustomTheme: (id: CustomThemeId, name: string) => void
@@ -88,7 +90,7 @@ export const useSettings = create<SettingsState>()(
       theme: 'system',
       underlineWidth: UNDERLINE.default,
       lens: 'auto',
-      showRhymes: true,
+      showRhymes: true, showSyllables: true, showUnderlines: true,
       customThemes: [],
       set: (patch) => set(patch),
       addCustomTheme: (theme) => {
@@ -109,11 +111,11 @@ export const useSettings = create<SettingsState>()(
     {
       name: 'songcraft-settings',
       storage: createJSONStorage(() => safeStorage),
-      partialize: ({ theme, underlineWidth, lens, showRhymes, customThemes }) => ({
+      partialize: ({ theme, underlineWidth, lens, showRhymes, showSyllables, showUnderlines, customThemes }) => ({
         theme,
         underlineWidth,
         lens,
-        showRhymes,
+        showRhymes, showSyllables, showUnderlines,
         customThemes,
       }),
     },

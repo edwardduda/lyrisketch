@@ -42,7 +42,7 @@ const fetcher: typeof fetch = async (input, init) => {
     return Response.json({ id: userId, email: userId + '@example.test', email_confirmed_at: userId === unconfirmed ? null : '2026-10-21T00:00:00Z' })
   }
   const endpoint = url.split('/').at(-1)
-  const mobile = endpoint === 'songcraft_mobile_library' || endpoint === 'songcraft_mobile_mutate'
+  const mobile = endpoint?.startsWith('songcraft_mobile_')
   const server = url.endsWith('/songcraft_commit_analysis')
   expect(url).toBe(env.SUPABASE_URL + '/rest/v1/rpc/' + (mobile ? endpoint : server ? 'songcraft_commit_analysis' : 'songcraft_api'))
   expect(headers.apikey).toBe(server ? env.SUPABASE_SECRET_KEY : env.SUPABASE_PUBLISHABLE_KEY)
@@ -52,10 +52,14 @@ const fetcher: typeof fetch = async (input, init) => {
   calls.push({ action: server ? 'analysis.commit' : payload.action, data: payload.data })
   try {
     const result = await asRole(server ? 'service_role' : 'authenticated', server ? '' : userId, () => database.query<{ result: unknown }>(
-      endpoint === 'songcraft_mobile_library' ? 'select public.songcraft_mobile_library($1, $2) as result'
+      endpoint === 'songcraft_mobile_manifest' ? 'select public.songcraft_mobile_manifest($1) as result'
+        : endpoint === 'songcraft_mobile_page' ? 'select public.songcraft_mobile_page($1::jsonb) as result'
+        : endpoint === 'songcraft_mobile_library' ? 'select public.songcraft_mobile_library($1, $2) as result'
         : endpoint === 'songcraft_mobile_mutate' ? 'select public.songcraft_mobile_mutate($1, $2, $3::jsonb, $4::jsonb) as result'
         : server ? 'select public.songcraft_commit_analysis($1, $2::jsonb) as result' : 'select public.songcraft_api($1, $2::jsonb) as result',
-      endpoint === 'songcraft_mobile_library' ? [payload.kind, payload.after_id]
+      endpoint === 'songcraft_mobile_manifest' ? [payload.known]
+        : endpoint === 'songcraft_mobile_page' ? [JSON.stringify(payload.wanted)]
+        : endpoint === 'songcraft_mobile_library' ? [payload.kind, payload.after_id]
         : endpoint === 'songcraft_mobile_mutate' ? [payload.operation_id, payload.action, JSON.stringify(payload.data), payload.expected == null ? null : JSON.stringify(payload.expected)]
         : [server ? payload.actor_user_id : payload.action, JSON.stringify(payload.data)]))
     return Response.json(result.rows[0].result)
@@ -86,6 +90,7 @@ beforeAll(async () => {
   const migrations = new URL('../../supabase/migrations/', import.meta.url)
   const ios = readdirSync(migrations).find(name => name.endsWith('_ios_workspace_sync.sql'))!
   await database.exec(readFileSync(new URL(ios, migrations), 'utf8'))
+  await database.exec(readFileSync(new URL('20261221194500_ios_incremental_sync.sql', migrations), 'utf8'))
   for (const id of [alice, bob, unconfirmed]) await database.query(`insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data) values($1,$2,$3,'{"first_name":"Test","last_name":"Writer"}')`, [id, id + '@example.test', id === unconfirmed ? null : '2026-10-21T00:00:00Z'])
 }, 30_000)
 afterAll(async () => { await database.close() })
@@ -196,6 +201,7 @@ describe('Cloudflare API backed by real PostgreSQL functions', () => {
     const forced = await send(`/drafts/${draft.id}/rhymes`, 'PUT', { align_key: 'verse#1/1', group: 'C', type: 'slant' })
     expect(forced.lines[1].rhyme).toMatchObject({ group: 'C', type: 'slant', overridden: true })
     expect(forced.lines[0].profile).not.toBeNull()
+    expect(await send(`/drafts/${draft.id}/rhymes`)).toMatchObject([{ align_key: 'verse#1/1', group_label: 'C', rhyme_type: 'slant' }])
     expect((await request('/analysis/compare', 'POST', { draft_id: scaffold, content: 'Must not save' })).status).toBe(409)
     expect((await send(`/drafts/${scaffold}`)).content).toBe(text)
   })
@@ -256,6 +262,7 @@ describe('Cloudflare API backed by real PostgreSQL functions', () => {
       [`/drafts/${draft}/scaffold`, 'POST', undefined],
       [`/drafts/${draft}/rhymes`, 'PUT', { align_key: 'verse#1/0', group: 'X', type: 'slant' }],
       [`/drafts/${draft}/analysis`, 'GET', undefined],
+      [`/drafts/${draft}/rhymes`, 'GET', undefined],
       ['/analysis/analyze', 'POST', { draft_id: draft, content: 'Stolen' }],
       ['/analysis/compare', 'POST', { draft_id: second.id }],
     ] as const) expect((await requestAs('token-b', path, method, data)).status, path).toBe(404)
@@ -386,4 +393,87 @@ test('mobile preflight is limited to the bundled app origin', async () => {
   }), env, fetcher)
   expect((await preflight('capacitor://localhost')).headers.get('Access-Control-Allow-Origin')).toBe('capacitor://localhost')
   expect((await preflight('https://other.example')).headers.has('Access-Control-Allow-Origin')).toBe(false)
+})
+
+test('mobile manifests detect changes and only deliver matching account-scoped rows', async () => {
+  const song = await newSong()
+  const id = song.drafts[0].id
+  const key = 'drafts:' + id
+  const manifest = (known: string | null) => send('/mobile/v1/manifest', 'POST', { known })
+  const initial = await manifest(null)
+  expect(await manifest(initial.token)).toEqual({ unchanged: true })
+  const wanted = { [key]: initial.versions[key] }
+  const page = await send('/mobile/v1/page', 'POST', { wanted })
+  expect(Object.keys(page)).toEqual([key])
+  expect(page[key].id).toBe(id)
+  const other = await requestAs('token-b', '/mobile/v1/page', 'POST', { wanted })
+  expect(await other.json()).toEqual({})
+  const otherManifest = await requestAs('token-b', '/mobile/v1/manifest', 'POST', { known: null })
+  expect((await otherManifest.json() as typeof initial).versions[key]).toBeUndefined()
+  await send('/drafts/' + id, 'PUT', { content: 'Change one draft' })
+  const changed = await manifest(initial.token)
+  expect(changed.versions[key]).not.toBe(initial.versions[key])
+  expect(await send('/mobile/v1/page', 'POST', { wanted })).toEqual({})
+  expect((await request('/songs/' + song.id, 'DELETE')).status).toBe(204)
+  expect((await manifest(changed.token)).versions[key]).toBeUndefined()
+})
+
+test('iOS workspace syncs through the Worker and Postgres, keeping local IDs across deltas', async () => {
+  const files = new Map<string, string>()
+  vi.doMock('../src/native/platform', () => ({
+    storage: () => ({
+      getItem: async (key: string) => files.get(key) ?? null,
+      setItem: async (key: string, value: string) => { files.set(key, value) },
+    }),
+  }))
+  vi.stubGlobal('window', { setTimeout, clearTimeout, clearInterval, removeEventListener() {} })
+  vi.stubGlobal('document', { removeEventListener() {} })
+  vi.stubGlobal('navigator', { onLine: true })
+  const { Workspace } = await import('../src/native/workspace')
+  const pages: string[][] = []
+  const notices: string[] = []
+  const workspace = new Workspace(bob, async <T>(path: string, init?: RequestInit) => {
+    const input = JSON.parse(String(init?.body))
+    if (input.wanted) pages.push(Object.keys(input.wanted))
+    const response = await requestAs('token-b', path, init?.method, input)
+    if (!response.ok) throw new Error(await response.text())
+    return await response.json() as T
+  }, status => notices.push(status.message))
+  const sync = async () => {
+    notices.length = 0
+    workspace.sync()
+    await vi.waitFor(() => {
+      expect(notices.at(-1)).toBe('Library synchronized')
+      expect(JSON.parse(files.get(workspace.key)!).manifest.token).toHaveLength(32)
+    })
+  }
+  try {
+    await sync()
+    const project = await workspace.handle('/projects', { method: 'POST', body: JSON.stringify({ name: 'Offline', color: '#999' }) }) as { id: number }
+    const song = await workspace.handle('/songs', { method: 'POST', body: JSON.stringify({ project_id: project.id, title: 'Mobile' }) }) as { id: number; drafts: { id: number }[] }
+    await sync()
+    const draft = song.drafts[0].id
+    const remote = await workspace.serverDraft(draft)
+    expect(remote).toBeGreaterThan(0)
+    expect(draft).toBeLessThan(0)
+    pages.length = 0
+    await sync()
+    expect(pages).toEqual([])
+    const webEdit = await requestAs('token-b', '/drafts/' + remote, 'PUT', { content: 'From web' })
+    expect(webEdit.ok).toBe(true)
+    await sync()
+    expect(pages.flat()).toContain('drafts:' + remote)
+    expect(pages.flat().some(key => key.startsWith('projects:'))).toBe(false)
+    expect(await workspace.handle('/drafts/' + draft)).toMatchObject({ content: 'From web', song_id: song.id })
+    await workspace.handle('/drafts/' + draft, { method: 'PUT', body: JSON.stringify({ content: 'From phone' }) })
+    await sync()
+    expect(await workspace.count()).toBe(0)
+    const fromServer = await requestAs('token-b', '/drafts/' + remote)
+    expect(await fromServer.json()).toMatchObject({ content: 'From phone' })
+    expect(await workspace.handle('/songs/' + song.id)).toMatchObject({ project_id: project.id })
+  } finally {
+    workspace.stop()
+    vi.unstubAllGlobals()
+    vi.doUnmock('../src/native/platform')
+  }
 })

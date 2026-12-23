@@ -3,12 +3,9 @@ import {
   ArrowLeft,
   Cloud,
   CloudAlert,
-  Copy,
-  Link2,
   MoreHorizontal,
   PanelLeft,
   PanelRight,
-  Pencil,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
@@ -19,8 +16,8 @@ import { relativeTime } from '../lib/format'
 import { useFloatingPanel } from '../lib/useFloatingPanel'
 import { ProjectPicker } from './ProjectPicker'
 import { useDelete } from '../lib/useDelete'
-import { copyLyrics, exportLyrics, isIOS } from '../native/platform'
-import { editorBridge, useUI } from '../store'
+import { isIOS } from '../native/platform'
+import { useUI } from '../store'
 
 function useNow(ms = 30_000) {
   const [now, setNow] = useState(Date.now())
@@ -33,14 +30,14 @@ function useNow(ms = 30_000) {
 
 export function TopBar({ song, draft }: { song: SongDetail; draft: Draft | undefined }) {
   const qc = useQueryClient()
-  const { saveStatus, savedAt, songHistory, goBack, sidebarOpen, toolsOpen, set, setDraft } =
+  const { saveStatus, savedAt, songHistory, goBack, sidebarOpen, toolsOpen, set } =
     useUI()
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState(song.title)
   const [menuOpen, setMenuOpen] = useState(false)
-  const [copied, setCopied] = useState(false)
+  const [moving, setMoving] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
-  const { ref: menuPanelRef, style: menuStyle } = useFloatingPanel(menuOpen && !!draft, menuRef, 'right')
+  const { ref: menuPanelRef, style: menuStyle } = useFloatingPanel(menuOpen, menuRef, 'right')
   const now = useNow()
   const { deleteSong } = useDelete()
 
@@ -72,13 +69,6 @@ export function TopBar({ song, draft }: { song: SongDetail; draft: Draft | undef
     if (!next || next === song.title) return setTitle(song.title)
     await api.updateSong(song.id, { title: next })
     refreshSong()
-  }
-
-  const share = async () => {
-    const text = editorBridge.getText() ?? draft?.content ?? ''
-    await copyLyrics(`${song.title}\n\n${text.trim()}\n`)
-    setCopied(true)
-    window.setTimeout(() => setCopied(false), 1600)
   }
 
   const action = async (fn: () => Promise<unknown>) => {
@@ -139,11 +129,8 @@ export function TopBar({ song, draft }: { song: SongDetail; draft: Draft | undef
               {song.title}
             </h1>
           )}
-          <button className="icon-btn small" onClick={() => setEditing(true)} aria-label="Rename song">
-            <Pencil size={15} strokeWidth={1.6} />
-          </button>
         </div>
-        <ProjectPicker song={song} />
+        <ProjectPicker song={song} open={moving} setOpen={setMoving} />
       </div>
 
       <div className="save-state" role="status" title={draft ? status.text : undefined}>
@@ -151,69 +138,15 @@ export function TopBar({ song, draft }: { song: SongDetail; draft: Draft | undef
         <span>{draft ? status.text : ''}</span>
       </div>
       <span className="divider" />
-      <button className="share-btn" disabled={!draft} onClick={share} aria-label={copied ? 'Lyrics copied' : 'Copy lyrics'}>
-        {copied ? <Copy size={16} /> : <Link2 size={16} />}
-        {copied ? 'Copied' : 'Share'}
-      </button>
       <div className="menu-anchor song-menu" ref={menuRef}>
-        <button className="icon-btn boxed" disabled={!draft} onClick={() => setMenuOpen(!menuOpen)} aria-label="More" aria-haspopup="menu" aria-expanded={menuOpen}>
+        <button className="icon-btn boxed" onClick={() => setMenuOpen(!menuOpen)} aria-label="Song actions" aria-haspopup="menu" aria-expanded={menuOpen}>
           <MoreHorizontal size={18} />
         </button>
-        {menuOpen && draft && (
+        {menuOpen && (
           <div className="menu" role="menu" ref={menuPanelRef} style={menuStyle}>
-            <button onClick={() => action(share)}>Copy lyrics</button>
-            <button
-              disabled={draft.is_scaffold}
-              onClick={() =>
-                action(async () => {
-                  await api.makeScaffold(draft.id)
-                  await refreshSong()
-                  qc.invalidateQueries({ queryKey: ['analysis'] })
-                  qc.invalidateQueries({ queryKey: keys.draft(draft.id) })
-                })
-              }
-            >
-              {draft.is_scaffold ? 'This draft is the scaffold' : 'Use this draft as scaffold'}
-            </button>
-            <button
-              onClick={() =>
-                action(async () => {
-                  const name = window.prompt('Rename draft', draft.name)?.trim()
-                  if (!name) return
-                  await api.saveDraft(draft.id, { name })
-                  await refreshSong()
-                  qc.invalidateQueries({ queryKey: keys.draft(draft.id) })
-                })
-              }
-            >
-              Rename draft
-            </button>
-            <button
-              onClick={() =>
-                action(async () => {
-                  const text = editorBridge.getText() ?? draft.content
-                  await exportLyrics(`${song.title} - ${draft.name}`, text)
-                })
-              }
-            >
-              Export as text
-            </button>
+            <button onClick={() => { setMenuOpen(false); setEditing(true) }}>Rename song</button>
+            <button onClick={() => { setMenuOpen(false); setMoving(true) }}>Move to project</button>
             <hr />
-            <button
-              className="danger"
-              disabled={draft.is_scaffold}
-              title={draft.is_scaffold ? 'Choose another scaffold first' : undefined}
-              onClick={() =>
-                action(async () => {
-                  if (!window.confirm(`Delete ${draft.name}? This can't be undone.`)) return
-                  await api.deleteDraft(draft.id)
-                  setDraft(null)
-                  await refreshSong()
-                })
-              }
-            >
-              Delete draft
-            </button>
             <button
               className="danger"
               onClick={() => action(() => deleteSong(song))}

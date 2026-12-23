@@ -1,11 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, test } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { AnalyzedLine, DraftAnalysis, WordProfile } from '../api/types'
 import { Inspector } from '../components/ToolsPanel'
 import { band, gray } from './format'
-import { currentLine, lyricPositions, lineScore, matchLines, scoreSource, sectionLines, segments, wordScores } from './lyrics'
+import { currentLine, lyricPositions, lineScore, matchLines, scoreSource, sectionLines, segments, wordScores, scopeText } from './lyrics'
 
 const word = (text: string, start: number, syllables = 1): WordProfile => ({
   text,
@@ -156,7 +156,7 @@ describe('analysis feedback', () => {
     }))
     expect(html).not.toContain('scaffold')
     expect(html).not.toContain('bright moon')
-    expect(html).toContain('Meter fit')
+    expect(html).toContain('iambic')
     expect(html).toContain('90% fit')
   })
 
@@ -168,8 +168,8 @@ describe('analysis feedback', () => {
         line: currentLine(lyricPositions('[Verse]\nnight skies')[0], [ { status: 'none' }, match ]), status: match.status,
       }),
     ))
-    expect(html).toContain('This line changed since it was analyzed')
-    expect(html).toContain('Analyze this line')
+    expect(html).toContain('Line details will appear after analysis.')
+    expect(html).not.toContain('Analyze this line')
     expect(html).not.toContain('night sky')
     expect(html).not.toContain('bright moon')
     expect(html).not.toContain('meter-track')
@@ -181,4 +181,12 @@ describe('analysis feedback', () => {
     expect(gray(0)).toContain('var(--seg-strong) 100%')
     expect(gray(1)).toContain('var(--seg-strong) 0%')
   })
+})
+
+test('scopeText sends the cursor lines, their sections, or the whole draft', () => {
+  const text = '[Verse]\nOne\nTwo\n\n[Chorus]\nThree\n'
+  expect(scopeText(text, 'line', [0, 2])).toBe('Two')
+  expect(scopeText(text, 'section', [5])).toBe('Three')
+  expect(scopeText(text, 'section', [1, 5])).toBe('One\nTwo\nThree')
+  expect(scopeText(text, 'song', [])).toBe(text.trim())
 })

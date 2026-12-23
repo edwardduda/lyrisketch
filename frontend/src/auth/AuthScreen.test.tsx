@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -23,6 +23,20 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 describe('email account forms', () => {
+  test('landing actions focus the form heading and leave input focus to the user', async () => {
+    const user = userEvent.setup()
+    mount()
+    const title = screen.getByRole('heading', { name: 'Welcome back' })
+    title.scrollIntoView = vi.fn()
+
+    await user.click(screen.getByRole('button', { name: 'Start writing' }))
+    expect(screen.getByRole('heading', { name: 'Create your account' })).toBe(document.activeElement)
+
+    await user.click(screen.getByRole('button', { name: 'I already have an account' }))
+    expect(screen.getByRole('heading', { name: 'Welcome back' })).toBe(document.activeElement)
+    expect(title.scrollIntoView).toHaveBeenCalledTimes(2)
+  })
+
   test('signup sends exactly the required fields, trims names and requires eight characters', async () => {
     const user = userEvent.setup()
     mount()
@@ -95,4 +109,30 @@ describe('email account forms', () => {
     fireEvent.submit(input.closest('form')!)
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(message))
   })
+})
+
+test('the sky updates on the clock and resume without disturbing form input', () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+  try {
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+      ...Intl.DateTimeFormat().resolvedOptions(), timeZone: 'UTC',
+    })
+    vi.setSystemTime(new Date(2026, 0, 1, 5, 15))
+    mount()
+    const sky = screen.getByRole('main').style
+    const dawn = sky.getPropertyValue('--sky-top')
+    const email = screen.getByLabelText('Email') as HTMLInputElement
+    email.focus()
+    fireEvent.change(email, { target: { value: 'draft@example.test' } })
+    act(() => { vi.advanceTimersByTime(60_000) })
+    const later = sky.getPropertyValue('--sky-top')
+    expect(later).not.toBe(dawn)
+    vi.setSystemTime(new Date(2026, 0, 1, 22))
+    fireEvent(document, new Event('visibilitychange'))
+    expect(sky.getPropertyValue('--sky-top')).not.toBe(later)
+    expect(document.activeElement).toBe(email)
+    expect(email.value).toBe('draft@example.test')
+  } finally {
+    vi.useRealTimers()
+  }
 })

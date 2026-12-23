@@ -5,7 +5,9 @@ import type { Critique, CritiqueInput, FeedbackInput, Focus } from '../../shared
 import { api } from '../api/client'
 import type { Draft } from '../api/types'
 import { sessionEpoch } from '../auth/session'
-import { useUI } from '../store'
+import { scopeText, type CritiqueScope } from '../lib/lyrics'
+import { isTouch } from '../lib/phone'
+import { editorBridge, useUI } from '../store'
 import { CritiqueResponse } from './CritiqueResponse'
 import { QueryNotice } from './QueryNotice'
 import { ScansionLoader } from './ScansionLoader'
@@ -60,7 +62,11 @@ export function CritiquePanel({ draft }: { draft: Draft }) {
   const qc = useQueryClient()
   const selection = useUI(s => s.critiqueSelection)
   const revision = useUI(s => s.previewRevision)
-  const text = selection?.draftId === draft.id ? selection.text : ''
+  const selectedLines = useUI(s => s.selectedLines)
+  const [scope, setScope] = useState<CritiqueScope | null>(null)
+  const highlighted = selection?.draftId === draft.id ? selection.text : ''
+  // Highlighted text wins; otherwise the chosen scope reads the live draft.
+  const text = highlighted || (scope ? scopeText(editorBridge.getText(draft.id) ?? draft.content, scope, selectedLines) : '')
   const [focus, setFocus] = useState<Focus>('overall')
   const [question, setQuestion] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
@@ -126,7 +132,13 @@ export function CritiquePanel({ draft }: { draft: Draft }) {
   }
   return <div className="critique-panel">
     <label>Critique focus<select value={focus} onChange={e => setFocus(e.target.value as Focus)}>{Object.entries(focuses).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
-    <label>Selected lyrics<textarea className="critique-preview" readOnly value={revision ? '' : text} placeholder="Highlight lyrics in the editor to preview what will be sent." /></label>
+    {!highlighted && <div className="scope-row" role="group" aria-label="Lyrics to critique">
+      {([['line', selectedLines.length > 1 ? `${selectedLines.length} lines` : 'This line'], ['section', 'Section'], ['song', 'Whole song']] as const).map(([id, label]) =>
+        <button key={id} className={`scope-btn${scope === id ? ' active' : ''}`} aria-pressed={scope === id}
+          disabled={id !== 'song' && !selectedLines.length} onClick={() => setScope(scope === id ? null : id)}>{label}</button>)}
+    </div>}
+    <label>Selected lyrics<textarea className="critique-preview" readOnly value={revision ? '' : text} placeholder={`Highlight lyrics, or ${isTouch() ? 'tap' : 'click into'} a line and choose This line or Section. Whole song sends the draft.`} /></label>
+    {isTouch() && <p className="tool-hint small">Editing is paused while Critique is open. Long-press a word and drag the handles to select several lines.</p>}
     <label>Intent or question (optional)<textarea maxLength={2000} value={question} onChange={e => setQuestion(e.target.value)} /></label>
     <p className="tool-hint small">Your selected lyrics and question will be sent to an AI service and saved in your private critique history.</p>
     {config.isPending && <QueryNotice query={config} label="critique settings" />}

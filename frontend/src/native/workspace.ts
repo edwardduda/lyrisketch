@@ -1,7 +1,6 @@
-import type { Draft, DraftAnalysis, LineProfile, Project, Revision, SongSummary } from '../api/types'
-import type { AnalysisContext, DraftInput } from '../../cloudflare/analysis'
+import type { Draft, Project, Revision, SongSummary } from '../api/types'
+import type { DraftInput } from '../../cloudflare/analysis'
 import type { Override } from '../../cloudflare/rhyme'
-import type { AnalysisJob } from './analysis.worker'
 import { storage } from './platform'
 
 type Fields = Record<string, unknown>
@@ -28,46 +27,22 @@ type Pending = {
   sent?: boolean
   created?: [Kind, number][]
 }
+type Manifest = { token: string; versions: Record<string, string> }
 type State = {
+  manifest?: Manifest
   library: Library
   pending: Pending[]
   analyses: AnalysisRequest[]
   mappings: Partial<Record<Kind, Record<number, number>>>
   next: number
   downloaded: boolean
-  download?: { index: number; after: number; library: Library }
+  /** Download staging from older app versions, which saved after every page; no longer written. */
+  download?: unknown
 }
 type SyncResult = { status: 'applied' | 'conflict' | 'recovered'; value?: { id: number; drafts?: { id: number }[] }; newSong?: boolean }
 export type SyncStatus = { pending: number; message: string; conflict: boolean }
-let sequence = 0
 let active: Workspace | undefined
 export const workspace = () => active
-
-const workerReplies = new Map<number, { resolve: (value: AnalysisReply) => void; reject: (error: Error) => void }>()
-type AnalysisReply = { result: DraftAnalysis; profiles: LineProfile[]; scaffoldProfiles: LineProfile[] }
-let worker: Worker | undefined
-function analyze(context: AnalysisContext, mode: AnalysisJob['mode'], numbers: number[] | null): Promise<AnalysisReply> {
-  if (!worker) {
-    worker = new Worker(new URL('./analysis.worker.ts', import.meta.url), { type: 'module' })
-    worker.onmessage = ({ data }: MessageEvent<AnalysisReply & { id: number; error?: string }>) => {
-      const reply = workerReplies.get(data.id)
-      workerReplies.delete(data.id)
-      if (data.error) reply?.reject(new Error(data.error))
-      else reply?.resolve(data)
-    }
-    worker.onerror = () => {
-      for (const reply of workerReplies.values()) reply.reject(new Error('Could not start offline analysis. Try again.'))
-      workerReplies.clear()
-      worker?.terminate()
-      worker = undefined
-    }
-  }
-  const id = ++sequence
-  return new Promise((resolve, reject) => {
-    workerReplies.set(id, { resolve, reject })
-    worker!.postMessage({ id, context, mode, numbers } satisfies AnalysisJob)
-  })
-}
 
 function find<T extends { id: number }>(items: T[], id: number | undefined): T {
   const item = items.find(item => item.id === id)
@@ -159,14 +134,50 @@ export class Workspace {
   }
 
   private edit<T>(fn: (state: State) => T): Promise<T> {
+    return this.write(fn, false).then(({ result }) => result)
+  }
+
+  // Local edits can later be rejected or recovered under another ID. Recheck
+  // optimistic rows even if the server still reports the previous version.
+  private editLibrary<T>(fn: (state: State) => T): Promise<T> {
+    return this.write((next, current) => {
+      const result = fn(next)
+      if (!next.manifest) return result
+      next.manifest.token = ''
+      // Profiles and overrides are replaced with new local IDs, never mutated.
+      for (const kind of ['projects', 'songs', 'drafts', 'revisions'] as const) {
+        const before = new Map(current.library[kind].map(row => [row.id, row] as const))
+        for (const row of next.library[kind]) {
+          const key = kind + ':' + this.remote(next, kind, row.id)
+          if (next.manifest.versions[key] && JSON.stringify(before.get(row.id)) !== JSON.stringify(row)) {
+            delete next.manifest.versions[key]
+          }
+        }
+      }
+      return result
+    }, false).then(({ result }) => result)
+  }
+
+  /** Like edit, but leaves storage alone when `fn` changes nothing. Resolves to whether it saved. */
+  private editIfChanged(fn: (state: State, current: State) => void): Promise<boolean> {
+    return this.write(fn, true).then(({ saved }) => saved)
+  }
+
+  private write<T>(fn: (state: State, current: State) => T, skipUnchanged: boolean): Promise<{ result: T; saved: boolean }> {
     const task = this.tail.catch(() => {}).then(async () => {
       if (this.stopped) throw new Error('Workspace changed.')
-      const next = structuredClone(await this.state)
-      const result = fn(next)
-      await storage().setItem(this.key, JSON.stringify(next))
+      const current = await this.state
+      const next = structuredClone(current)
+      const result = fn(next, current)
+      const value = JSON.stringify(next)
+      if (skipUnchanged && value === JSON.stringify(current)) {
+        this.notify(current)
+        return { result, saved: false }
+      }
+      await storage().setItem(this.key, value)
       this.state = Promise.resolve(next)
       this.notify(next)
-      return result
+      return { result, saved: true }
     })
     this.tail = task
     return task
@@ -293,40 +304,74 @@ export class Workspace {
   }
 
   private async download() {
-    await this.edit(state => {
-      state.download ??= { index: 0, after: 0, library: empty() }
+    const base = await this.read()
+    if (base.pending.length || base.analyses.length || this.stopped) return
+    const known = base.manifest?.token || null
+    const manifest = await this.transport<Manifest | { unchanged: true }>('/mobile/v1/manifest', request('POST', { known }))
+    if (this.stopped || await this.read() !== base) return
+    if ('unchanged' in manifest) {
+      if (!known || !manifest.unchanged) throw new Error('Invalid library version.')
+      if (!this.message.startsWith('Both versions')) this.message = 'Library synchronized'
+      this.notify(base)
+      return
+    }
+
+    // A malformed manifest must never be interpreted as an empty library.
+    if (!manifest.token || !manifest.versions || typeof manifest.versions !== 'object' || Array.isArray(manifest.versions)
+      || Object.entries(manifest.versions).some(([key, version]) =>
+        !/^(projects|songs|drafts|revisions|profiles|overrides):[1-9][0-9]*$/.test(key) || typeof version !== 'string' || !version)) {
+      throw new Error('Invalid library manifest.')
+    }
+
+    // Only reuse records present on disk. Convert locally mapped IDs back to
+    // server IDs so downloaded and cached rows go through the same merge.
+    const rows = new Map<string, Library[Kind][number]>()
+    for (const kind of kinds) {
+      for (const row of base.library[kind]) {
+        const id = this.remote(base, kind, row.id)
+        const key = kind + ':' + id
+        if (!manifest.versions[key] || base.manifest?.versions[key] !== manifest.versions[key]) continue
+        const copy = { ...row, id }
+        if ('project_id' in copy) copy.project_id = this.remote(base, 'projects', copy.project_id)
+        if ('song_id' in copy) copy.song_id = this.remote(base, 'songs', copy.song_id)
+        if ('draft_id' in copy) copy.draft_id = this.remote(base, 'drafts', copy.draft_id)
+        rows.set(key, copy)
+      }
+    }
+    const keys = Object.keys(manifest.versions)
+    const missing = keys.filter(key => !rows.has(key))
+    for (let offset = 0; offset < missing.length; offset += 20) {
+      if (!base.downloaded) {
+        this.message = 'Downloading library for offline use…'
+        this.notify(base)
+      }
+      const batch = missing.slice(offset, offset + 20)
+      const wanted = Object.fromEntries(batch.map(key => [key, manifest.versions[key]]))
+      const page = await this.transport<Record<string, Library[Kind][number]>>('/mobile/v1/page', request('POST', { wanted }))
+      if (this.stopped || await this.read() !== base) return
+      for (const key of batch) {
+        if (page[key]?.id !== Number(key.split(':')[1])) throw new Error('Library changed during sync. Will retry shortly.')
+        rows.set(key, page[key])
+      }
+    }
+
+    const staging = empty()
+    for (const key of keys) {
+      const kind = key.split(':')[0] as Kind
+      ;(staging[kind] as { id: number }[]).push(rows.get(key)!)
+    }
+    // Revision coalescing and draft creation depend on server ID order.
+    for (const kind of kinds) staging[kind].sort((a, b) => a.id - b.id)
+    const saved = await this.editIfChanged((next, current) => {
+      if (current !== base) return
+      this.applyDownload(next, staging)
+      next.manifest = manifest
+      delete next.download
+      next.downloaded = true
     })
-    while (!this.stopped) {
-      const state = await this.read()
-      const download = state.download
-      if (state.pending.length || !download) return
-      const kind = kinds[download.index]
-      if (!kind) {
-        await this.edit(next => {
-          if (next.pending.length || !next.download) return
-          this.applyDownload(next, next.download.library)
-          next.download = undefined
-          next.downloaded = true
-        })
-        const complete = await this.read()
-        if (complete.downloaded && !complete.download) this.notify(complete, true)
-        return
-      }
-      if (!state.downloaded) {
-        this.message = 'Downloading ' + kind + ' for offline use…'
-        this.notify(state)
-      }
-      const page = await this.transport<Library[Kind]>('/mobile/v1/library?' + new URLSearchParams({ kind, after: String(download.after) }))
-      await this.edit(next => {
-        if (next.pending.length || !next.download) return
-        const staging = next.download
-        const rows = staging.library[kind] as { id: number }[]
-        rows.push(...page)
-        if (page.length < 20) {
-          staging.index++
-          staging.after = 0
-        } else staging.after = page[page.length - 1].id
-      })
+    if (saved) {
+      const complete = await this.read()
+      if (complete.downloaded && !complete.pending.length) this.notify(complete, true)
     }
   }
 
@@ -352,43 +397,12 @@ export class Workspace {
     if (!this.message.startsWith('Both versions')) this.message = 'Library synchronized'
   }
 
-  private async analysis(id: number, mode: AnalysisJob['mode'], numbers: number[] | null) {
-    const state = await this.read()
-    const lib = state.library
-    const draft = find(lib.drafts, id)
-    const scaffold = lib.drafts.find(row => row.song_id === draft.song_id && row.is_scaffold && row.id !== id)
-    const input = (row: Draft): DraftInput => ({
-      ...row,
-      profiles: lib.profiles.filter(p => p.draft_id === row.id),
-      overrides: lib.overrides.filter(r => r.draft_id === row.id),
-    })
-    const computed = await analyze({ draft: input(draft), scaffold: scaffold ? input(scaffold) : null }, mode, numbers)
-    if (mode !== 'read') {
-      await this.edit(next => {
-        const persist = (id: number, profiles: LineProfile[]) => {
-          for (const profile of profiles) {
-            next.library.profiles = next.library.profiles.filter(p => p.draft_id !== id || p.text_hash !== profile.text_hash)
-            next.library.profiles.push({ id: next.next--, draft_id: id, analyzer_version: profile.analyzer_version, text_hash: profile.text_hash, profile })
-          }
-        }
-        persist(id, computed.profiles)
-        if (scaffold) persist(scaffold.id, computed.scaffoldProfiles)
-        next.analyses.push({ body: { draft_id: id, line_numbers: numbers }, mode, content: draft.content,
-          scaffold: mode === 'compare' ? scaffold?.content ?? null : null })
-      })
-      this.sync()
-    }
-    return computed.result
-  }
-
   async handle(path: string, init?: RequestInit): Promise<unknown> {
     const url = new URL(path, 'https://local.lyrisketch')
     const [, root, rawId, sub, revision] = url.pathname.split('/')
     const method = init?.method ?? 'GET'
     const id = rawId == null ? undefined : Number(rawId)
     const input = typeof init?.body === 'string' ? JSON.parse(init.body) as Fields : {}
-    if (root === 'analysis') return this.analysis(Number(input.draft_id), rawId === 'compare' ? 'compare' : 'analyze', input.line_numbers as number[] | null ?? null)
-    if (root === 'drafts' && sub === 'analysis') return this.analysis(id!, 'read', null)
     if (method === 'GET') {
       const state = await this.read()
       const lib = state.library
@@ -401,12 +415,12 @@ export class Workspace {
             || lib.drafts.some(draft => draft.song_id === song.id && draft.content.toLowerCase().includes(q)))).sort(newest)
       }
       if (root === 'songs') return structure(lib, find(lib.songs, id))
+      if (root === 'drafts' && sub === 'rhymes') return lib.overrides.filter(row => row.draft_id === id)
       if (root === 'drafts' && sub === 'revisions') return lib.revisions.filter(row => row.draft_id === id)
         .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id - b.id)
       return find(lib.drafts, id)
     }
-    const result = await this.edit(state => {
-      state.download = undefined
+    const result = await this.editLibrary(state => {
       const lib = state.library
       const now = new Date().toISOString()
       const queue = (...args: Parameters<typeof mutation>) => {
@@ -532,7 +546,7 @@ export class Workspace {
       return draft
     })
     this.scheduleSync()
-    return sub === 'rhymes' ? this.analysis(id!, 'read', null) : result
+    return sub === 'rhymes' ? undefined : result
   }
 }
 

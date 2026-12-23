@@ -254,5 +254,5 @@ new temporary directory printed by the server. No remote APIs are called.
 Exercise selection → focus/question → critique → feedback; inspect the backend
 files, reopen history, and switch drafts. Check phone and desktop layouts. The
 fixture is outside the production entry point and not included in built assets.
-Real development uses `npm run dev:api` and `npm run dev` with `.dev.vars`; the
+Run `npm run dev` from `frontend` with `.dev.vars` in the project root. The
 legacy Python API does not implement Critique.

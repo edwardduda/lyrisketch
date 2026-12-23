@@ -27,13 +27,17 @@ The original workspace contained 4 projects, 7 songs, 10 drafts, 17 revisions,
    URLs: `https://lyrisketch.com/auth/callback`,
    `https://lyrisketch.edward-duda1.workers.dev/auth/callback`,
    `http://localhost:5173/auth/callback`, and `http://127.0.0.1:5173/auth/callback`.
-   Keep the standard Supabase confirmation
-   and recovery email templates using `{{ .ConfirmationURL }}`; both flows use the
-   SDK's browser/implicit flow and return to `/auth/callback`.
-4. Keep Supabase's default email sender for now. It only sends to project-team
-   addresses, currently with a low hourly limit. Public signup is enabled in the
-   app, but email confirmation for other addresses requires configuring SMTP later.
-   [Supabase's current sender restrictions](https://supabase.com/docs/guides/auth/auth-smtp).
+4. In [Supabase SMTP settings](https://supabase.com/dashboard/project/gsqecjjzjmsqnjbhfgzw/auth/smtp),
+   enable custom SMTP after verifying `mail.lyrisketch.com` in Resend. Use
+   `LyriSketch <hello@mail.lyrisketch.com>`, host `smtp.resend.com`, port `465`,
+   username `resend`, and a Resend sending key in the password field. Keep the
+   key out of application code. Disable click tracking to preserve auth links.
+   See [Resend's setup guide](https://resend.com/docs/send-with-supabase-smtp).
+   Save SMTP before customizing hosted templates. Use the subjects in
+   [config.toml](../supabase/config.toml) and HTML in [templates](../supabase/templates/)
+   for Invite user, Confirm signup, and Reset password. Keep `{{ .ConfirmationURL }}`
+   intact. Signup and recovery use the SDK's implicit flow and return to
+   `/auth/callback`. Local template edits do not update the hosted project.
 5. Configure the Worker with `SUPABASE_URL` (already in `wrangler.jsonc`),
    `SUPABASE_PUBLISHABLE_KEY` (a publishable key, or legacy **anon** key), and
    encrypted `SUPABASE_SECRET_KEY` (a secret or legacy **service_role** key).

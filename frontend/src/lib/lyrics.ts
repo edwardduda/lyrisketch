@@ -136,3 +136,14 @@ export function segments(text: string, line: AnalyzedLine, lens: Lens): Segment[
     uncertain: w.source === 'heuristic',
   }))
 }
+
+export type CritiqueScope = 'line' | 'section' | 'song'
+
+/** Text sent for a scope: the cursor's lines, their whole sections, or the whole draft. */
+export function scopeText(content: string, scope: CritiqueScope, lines: number[]) {
+  if (scope === 'song') return content.trim()
+  const all = content.split('\n')
+  const numbers = scope === 'section' ? sectionLines(content, lines)
+    : lines.filter(n => all[n]?.trim() && !isSectionHeader(all[n]))
+  return numbers.map(n => all[n]).join('\n')
+}

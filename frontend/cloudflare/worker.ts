@@ -158,6 +158,17 @@ async function routeApi(request: Request, env: WorkerEnv, fetcher: typeof fetch 
     const { token, user } = await authenticate(request, env, fetcher)
     if (path === '/api/critiques' || path.startsWith('/api/critiques/')) return await handleCritique(request, env, user.id, fetcher, body, background)
     const call = (action: string, data: Record<string, unknown> = {}) => rpc(env, action, data, token, fetcher, user.id)
+    if (method === 'POST' && path === '/api/mobile/v1/manifest') {
+      const input = z.object({ known: z.string().regex(/^[a-f0-9]{32}$/).nullable() }).parse(await body(request))
+      return json(await rpc(env, 'mobile.manifest', input, token, fetcher, undefined, 'songcraft_mobile_manifest'))
+    }
+    if (method === 'POST' && path === '/api/mobile/v1/page') {
+      const key = z.string().regex(/^(projects|songs|drafts|revisions|profiles|overrides):[1-9][0-9]*$/)
+      const wanted = z.record(key, z.string().regex(/^[a-f0-9]{32}$/))
+        .refine(rows => Object.keys(rows).length > 0 && Object.keys(rows).length <= 20)
+      const input = z.object({ wanted }).parse(await body(request))
+      return json(await rpc(env, 'mobile.page', input, token, fetcher, undefined, 'songcraft_mobile_page'))
+    }
     if (method === 'GET' && path === '/api/mobile/v1/library') {
       const kind = z.enum(['projects', 'songs', 'drafts', 'revisions', 'profiles', 'overrides']).parse(url.searchParams.get('kind'))
       const after_id = z.coerce.number().int().min(0).parse(url.searchParams.get('after'))
@@ -249,6 +260,10 @@ async function routeApi(request: Request, env: WorkerEnv, fetcher: typeof fetch 
       if (suffix === 'revisions' && match[3] && method === 'POST') return json(await call('revisions.restore', { ...data, revision_id: id.parse(match[3]) }))
       if (suffix === 'revisions' && !match[3] && method === 'GET') return json(await call('revisions.list', data))
       if (suffix === 'analysis' && method === 'GET') return json(buildAnalysis(await call('analysis.context', data) as AnalysisContext))
+      if (suffix === 'rhymes' && method === 'GET') {
+        const context = await call('analysis.context', data) as AnalysisContext
+        return json(context.draft.overrides)
+      }
       if (suffix === 'rhymes' && method === 'PUT') return json(buildAnalysis(await call('rhymes.set', { ...rhymeIn.parse(await body(request)), ...data }) as AnalysisContext))
     }
     throw new ApiError(404, 'API route not found.')

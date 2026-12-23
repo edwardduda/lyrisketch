@@ -7,6 +7,7 @@ import WebKit
 final class WorkspaceViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(WorkspaceBridge())
+        bridge?.registerPluginInstance(RhymeBridge())
     }
 
     override func webView(with frame: CGRect, configuration: WKWebViewConfiguration) -> WKWebView {

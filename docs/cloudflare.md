@@ -4,6 +4,14 @@ The hosted app uses a TypeScript Cloudflare Worker and Supabase's HTTPS Data API
 There is no Python runtime, SQLAlchemy connection, Hyperdrive, or container in
 the deployment. The React frontend and `/api` routes share the same origin.
 
+## Web rhyme assets
+
+Pull Git LFS before the web build. Vite splits the shared FP16 vectors into files of
+at most 20 MiB. Serve `/rhyme-model/*` directly from static assets, outside the API
+routes. These files are public and content-addressed. Deploy the full `dist`
+directory together so the worker can find the files for its version.
+See [web rhyme search](../frontend/rhyme-model/README.md) for regeneration and testing.
+
 ## Connect your database
 
 1. In the [Supabase SQL editor](https://supabase.com/dashboard/project/gsqecjjzjmsqnjbhfgzw/sql/new),
@@ -83,11 +91,12 @@ npm --prefix frontend ci
 cp .dev.vars.example .dev.vars
 # Fill in SUPABASE_SECRET_KEY and SUPABASE_PUBLISHABLE_KEY privately in .dev.vars.
 npm --prefix frontend run build
-npm --prefix frontend run dev:api
+npm --prefix frontend run dev
 ```
 
-In a second terminal run `npm --prefix frontend run dev` and open localhost:5173.
-The existing Vite proxy sends `/api` to the Worker on port 8000.
+Open http://localhost:5173. The dev command starts the Worker on port 8000 and
+waits for it before starting Vite. Press Ctrl+C to stop both. To run just one
+service from `frontend`, use `npm run dev:web` or `npm run dev:api`.
 
 ```bash
 npm --prefix frontend test
